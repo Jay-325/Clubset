@@ -1,4 +1,4 @@
-import { useRouter } from "@tanstack/react-router";
+import { Link, useRouter, useLocation } from "@tanstack/react-router";
 import {
   CalendarDays,
   Compass,
@@ -18,14 +18,12 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tooltip } from "@/components/ui/tooltip";
+import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { useUnreadNotificationCount } from "@/lib/queries";
-import { useMarkNotificationRead } from "@/lib/queries";
 import { OtterBuddy } from "@/components/otter/OtterBuddy";
 import { cn } from "@/lib/utils";
 import { FadeIn } from "@/components/ui/motion";
 import { useAuth } from "@/lib/auth/context";
-import { useUnreadNotificationCount } from "@/lib/queries";
 import {
   Sidebar,
   SidebarContent,
@@ -236,41 +234,14 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <TooltipContent className="w-48 p-2 text-sm">
                   <p className="font-medium">Notifications</p>
                   <p className="text-xs text-muted-foreground mb-2">
-                    {unreadCount > 0 ? (
-                      {unreadCount} unread
-                    ) : (
-                      "No new notifications"
-                    )}
+                    {unreadCount > 0 ? `${unreadCount} unread` : "No new notifications"}
                   </p>
                   {unreadCount > 0 ? (
                     <Button
                       variant="outline"
                       size="default"
                       className="w-full text-left"
-                      onClick={() => router.push("/notifications")}
-                    >
-                      View all {unreadCount}
-                    </Button>
-                  ) : null}
-                </TooltipContent>
-              </Tooltip>
-                  <Bell className="size-4" />
-                </TooltipTrigger>
-                <TooltipContent className="w-48 p-2 text-sm">
-                  <p className="font-medium">Notifications</p>
-                  <p className="text-xs text-muted-foreground mb-2">
-                    {unreadCount > 0 ? (
-                      {unreadCount} unread
-                    ) : (
-                      "No new notifications"
-                    )}
-                  </p>
-                  {unreadCount > 0 ? (
-                    <Button
-                      variant="outline"
-                      size="default"
-                      className="w-full text-left"
-                      onClick={() => router.push("/notifications")}
+                      onClick={() => router.navigate({ to: "/notifications" })}
                     >
                       View all {unreadCount}
                     </Button>

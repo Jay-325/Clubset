@@ -66,45 +66,15 @@ function SettingsContent() {
   const context = useClubContext(clubId);
   const queryClient = useQueryClient();
 
-  if (context.isLoading) {
-    return <Skeleton className="h-72 w-full" />;
-  }
-
-  const { club, membership, permissions, isAdministrator, isLinkedAdministrator, mayManage } =
-    useClubAccess(clubId, "manage_settings");
-
-  if (!club || !context.data) {
-    return <Skeleton className="h-72 w-full" />;
-  }
-
-  if (!mayManage) {
-    return (
-      <>
-        <PageHeader title="Club settings" description="How this club presents itself." />
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">
-              You do not have permission to change club settings
-            </CardTitle>
-            <CardDescription>
-              Settings are changed by the club role that manages settings. Ask a leader to assign
-              you that role if you need it.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <p className="text-sm text-muted-foreground">
-              {club ? `This club is called ${club.name}.` : "This club is not available."}{" "}
-              Everything here stays exactly as the leaders left it.
-            </p>
-          </CardContent>
-        </Card>
-      </>
-    );
-  }
-
+  // Hooks run unconditionally on every render. Placing them after the early
+  // returns below would call them conditionally (Rules of Hooks), because
+  // those returns depend on values that change between renders.
   const [form, setForm] = useState<SettingsForm | null>(null);
   const [customField, setCustomField] = useState("");
   const [validation, setValidation] = useState<string | null>(null);
+
+  const { club, membership, permissions, isAdministrator, isLinkedAdministrator, mayManage } =
+    useClubAccess(clubId, "manage_settings");
 
   useEffect(() => {
     if (club) setForm(fromClub(club));
@@ -143,6 +113,39 @@ function SettingsContent() {
       void queryClient.invalidateQueries({ queryKey: ["clubs"] });
     },
   });
+
+  if (context.isLoading) {
+    return <Skeleton className="h-72 w-full" />;
+  }
+
+  if (!club || !context.data) {
+    return <Skeleton className="h-72 w-full" />;
+  }
+
+  if (!mayManage) {
+    return (
+      <>
+        <PageHeader title="Club settings" description="How this club presents itself." />
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">
+              You do not have permission to change club settings
+            </CardTitle>
+            <CardDescription>
+              Settings are changed by the club role that manages settings. Ask a leader to assign
+              you that role if you need it.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <p className="text-sm text-muted-foreground">
+              {club ? `This club is called ${club.name}.` : "This club is not available."}{" "}
+              Everything here stays exactly as the leaders left it.
+            </p>
+          </CardContent>
+        </Card>
+      </>
+    );
+  }
 
   const update = (patch: Partial<SettingsForm>) => {
     setForm((current) => (current === null ? current : { ...current, ...patch }));

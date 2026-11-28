@@ -21,7 +21,7 @@ begin;
 set local search_path = public, extensions;
 create extension if not exists pgtap;
 
-select plan(33);
+select plan(37);
 
 -- ---------------------------------------------------------------------------
 -- Fixtures
@@ -83,6 +83,37 @@ select is(
   public.student_verification_count((select id from public.clubs where name = 'Robotics Club')),
   1,
   'the founder is counted once'
+);
+
+-- Two more students verify Robotics Club, reaching the required three.
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000c102"}', true);
+insert into public.club_verifications (club_id, user_id, kind)
+select c.id, '00000000-0000-0000-0000-00000000c102', 'verifier'
+from public.clubs c
+where c.name = 'Robotics Club'
+  and not exists (
+    select 1 from public.club_verifications cv
+    where cv.club_id = c.id and cv.user_id = '00000000-0000-0000-0000-00000000c102'
+  );
+reset role;
+
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000c103"}', true);
+insert into public.club_verifications (club_id, user_id, kind)
+select c.id, '00000000-0000-0000-0000-00000000c103', 'verifier'
+from public.clubs c
+where c.name = 'Robotics Club'
+  and not exists (
+    select 1 from public.club_verifications cv
+    where cv.club_id = c.id and cv.user_id = '00000000-0000-0000-0000-00000000c103'
+  );
+reset role;
+
+select is(
+  public.student_verification_count((select id from public.clubs where name = 'Robotics Club')),
+  3,
+  'the founder plus two verifiers reach the required three'
 );
 
 -- ---------------------------------------------------------------------------
@@ -416,6 +447,46 @@ select throws_ok(
 select is(
   (select status from public.clubs where id = '00000000-0000-0000-0000-00000000c150'),
   'awaiting_administrator_verification'::public.club_status,
+  'a failed approval leaves the club unpromoted'
+);
+
+-- ---------------------------------------------------------------------------
+-- J. Approval fails below three distinct student verifications
+-- ---------------------------------------------------------------------------
+insert into public.clubs (id, school_id, name, type, commitment, founder_id, status)
+values (
+  '00000000-0000-0000-0000-00000000c160',
+  '00000000-0000-0000-0000-00000000c1ff',
+  'Unverified Club',
+  'recreational',
+  'medium',
+  '00000000-0000-0000-0000-00000000c101',
+  'awaiting_student_verification'
+);
+
+insert into public.club_verifications (club_id, user_id, kind)
+values ('00000000-0000-0000-0000-00000000c160', '00000000-0000-0000-0000-00000000c101', 'founder');
+
+select is(
+  public.student_verification_count('00000000-0000-0000-0000-00000000c160'),
+  1,
+  'the unverified club has only its founder'
+);
+
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000c110"}', true);
+
+select throws_ok(
+  $$select public.review_club('00000000-0000-0000-0000-00000000c160', true)$$,
+  '23514',
+  null,
+  'an administrator cannot approve a club below three verifications'
+);
+reset role;
+
+select is(
+  (select status from public.clubs where id = '00000000-0000-0000-0000-00000000c160'),
+  'awaiting_student_verification'::public.club_status,
   'a failed approval leaves the club unpromoted'
 );
 

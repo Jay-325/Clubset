@@ -51,6 +51,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { can } from "@/lib/auth/permissions";
 import { QUESTION_TYPE_LABELS } from "@/lib/domain";
 import { useClubContext } from "@/lib/hooks/use-club";
+import { csvEscape } from "@/lib/csv";
 import { useViewerId } from "@/lib/queries";
 import { getSupabaseClient } from "@/lib/supabase/client";
 import { toast } from "sonner";
@@ -196,26 +197,6 @@ function FormsContent() {
     void queryClient.invalidateQueries({ queryKey: ["club", clubId, "form-questions"] });
     void queryClient.invalidateQueries({ queryKey: ["club", clubId, "form-responses"] });
   };
-
-  // ---------------------------------------------------------------------------
-  // CSV export (PRD 31: client-side export, no server-side dependency)
-  // ---------------------------------------------------------------------------
-
-  /** Escape a CSV field per RFC 4180, plus formula-injection protection. */
-  function csvEscape(value: string): string {
-    const needsQuotes =
-      value.includes(",") ||
-      value.includes('"') ||
-      value.includes("\n") ||
-      value.includes("\r") ||
-      /^[=+\-@\t]/.test(value);
-    if (!needsQuotes) return value;
-    // Formula-injection: prefix dangerous leading chars with a tab so
-    // spreadsheet apps treat the cell as text, not a formula.
-    const dangerous = /^[=+\-@\t]/.test(value);
-    const safe = dangerous ? "\t" + value : value;
-    return `"${safe.replace(/"/g, '""')}"`;
-  }
 
   const exportCsv = () => {
     if (!activeForm || !questionRows.length) {
