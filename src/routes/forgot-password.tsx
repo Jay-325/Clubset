@@ -85,13 +85,19 @@ function ForgotPasswordPage() {
               </Button>
 
               {forgotPassword.error ? (
-                <p className="form-message animate-in fade-in rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive duration-150">
+                <p
+                  role="alert"
+                  className="form-message animate-in fade-in rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive duration-150"
+                >
                   {normalizeAuthError(forgotPassword.error)}
                 </p>
               ) : null}
 
               {status === "sent" ? (
-                <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground animate-in fade-in">
+                <p
+                  role="status"
+                  className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground animate-in fade-in"
+                >
                   If that email has an account, a password-reset link is on its way. Open the link and set a new password.
                 </p>
               ) : null}

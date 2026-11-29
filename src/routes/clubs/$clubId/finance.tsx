@@ -306,10 +306,12 @@ function FinanceContent() {
               }}
             >
               <DialogContent>
+                <Label htmlFor="void-reason">Reason for voiding (required)</Label>
                 <Input
+                  id="void-reason"
                   value={voidReason}
                   onChange={(e) => setVoidReason(e.target.value)}
-                  placeholder="Reason for voiding (required)"
+                  placeholder="Reason for voiding"
                   className="mb-4"
                 />
                 {voidTransaction.error ? (

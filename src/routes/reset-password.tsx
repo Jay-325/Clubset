@@ -157,13 +157,19 @@ function ResetPasswordPage() {
               </Button>
 
               {resetPassword.error ? (
-                <p className="form-message animate-in fade-in rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive duration-150">
+                <p
+                  role="alert"
+                  className="form-message animate-in fade-in rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive duration-150"
+                >
                   {normalizeAuthError(resetPassword.error)}
                 </p>
               ) : null}
 
               {!hasToken && (
-                <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground animate-in fade-in">
+                <p
+                  role="status"
+                  className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground animate-in fade-in"
+                >
                   That reset link is invalid or missing. Please request a new one.
                 </p>
               )}

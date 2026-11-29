@@ -153,7 +153,7 @@ function SettingsContent() {
             </div>
 
             <div className="space-y-2">
-              <Label>Grade level</Label>
+              <Label htmlFor="settings-grade">Grade level</Label>
               {/* Radix treats "" as "no selection", which keeps the placeholder
                   showing without passing an explicit undefined value. */}
               <Select
@@ -163,7 +163,7 @@ function SettingsContent() {
                   setGrade(value as GradeLevel);
                 }}
               >
-                <SelectTrigger>
+                <SelectTrigger id="settings-grade">
                   <SelectValue placeholder="Select your grade" />
                 </SelectTrigger>
                 <SelectContent>
@@ -237,7 +237,9 @@ function SettingsContent() {
             </div>
 
             <div className="space-y-2">
-              <Label>How many hours a week can you give to clubs?</Label>
+              <Label htmlFor="settings-commitment-hours">
+                How many hours a week can you give to clubs?
+              </Label>
               <Select
                 value={commitmentHours?.toString() ?? ""}
                 onValueChange={(value) => {
@@ -245,7 +247,7 @@ function SettingsContent() {
                   setCommitmentHours(Number(value));
                 }}
               >
-                <SelectTrigger>
+                <SelectTrigger id="settings-commitment-hours">
                   <SelectValue placeholder="Optional" />
                 </SelectTrigger>
                 <SelectContent>
@@ -267,12 +269,17 @@ function SettingsContent() {
                 Save changes
               </Button>
               {saved ? (
-                <span className="text-sm text-muted-foreground animate-in fade-in">Saved.</span>
+                <span role="status" className="text-sm text-muted-foreground animate-in fade-in">
+                  Saved.
+                </span>
               ) : null}
             </div>
 
             {updateProfile.error ? (
-              <p className="form-message animate-in fade-in rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive duration-150">
+              <p
+                role="alert"
+                className="form-message animate-in fade-in rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive duration-150"
+              >
                 {updateProfile.error.message}
               </p>
             ) : null}
@@ -330,11 +337,16 @@ function SettingsContent() {
             </Button>
 
             {passwordMessage ? (
-              <p className="text-sm text-muted-foreground animate-in fade-in">{passwordMessage}</p>
+              <p role="status" className="text-sm text-muted-foreground animate-in fade-in">
+                {passwordMessage}
+              </p>
             ) : null}
 
             {passwordError ? (
-              <p className="form-message animate-in fade-in rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive duration-150">
+              <p
+                role="alert"
+                className="form-message animate-in fade-in rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive duration-150"
+              >
                 {passwordError}
               </p>
             ) : null}

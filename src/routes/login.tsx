@@ -287,7 +287,10 @@ function LoginPage() {
               </form>
 
               {studentMessage ? (
-                <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground animate-in fade-in">
+                <p
+                  role="status"
+                  className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground animate-in fade-in"
+                >
                   {studentMessage}
                 </p>
               ) : null}

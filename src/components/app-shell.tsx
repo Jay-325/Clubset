@@ -123,6 +123,14 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <SidebarProvider defaultOpen open={sidebarOpen} onOpenChange={setSidebarOpen}>
+      {/* Skip link: first focusable item so keyboard users bypass the sidebar
+          and jump straight to the page's main content (WCAG 2.4.1). */}
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-50 focus:underline focus:bg-background focus:px-4 focus:py-2 focus:text-foreground focus:ring-1 focus:ring-ring"
+      >
+        Skip to main content
+      </a>
       {/* Desktop sidebar: a spacer reserves the column width and the pane is
           fixed on top of it, so main content never slides underneath the
           sidebar. Collapsing the sidebar shrinks the spacer to the icon width,
@@ -212,24 +220,23 @@ export function AppShell({ children }: { children: ReactNode }) {
             </div>
 
             <div className="flex items-center gap-2">
-              <Button
-                variant="ghost"
-                size="icon"
-                asChild
-                aria-label="Notifications"
-                className="h-11 w-11"
-              >
-                <Bell className="size-4" />
-                {unreadCount > 0 ? (
-                  <Badge className="absolute -right-0.5 -top-0.5 h-3 min-w-3 px-1 text-[9px]">
-                    {unreadCount}
-                  </Badge>
-                ) : null}
-              </Button>
-
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Bell className="size-4" />
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={
+                      unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications"
+                    }
+                    className="h-11 w-11 relative"
+                  >
+                    <Bell className="size-4" />
+                    {unreadCount > 0 ? (
+                      <Badge className="absolute -right-0.5 -top-0.5 h-3 min-w-3 px-1 text-[9px]">
+                        {unreadCount}
+                      </Badge>
+                    ) : null}
+                  </Button>
                 </TooltipTrigger>
                 <TooltipContent className="w-48 p-2 text-sm">
                   <p className="font-medium">Notifications</p>
@@ -248,7 +255,6 @@ export function AppShell({ children }: { children: ReactNode }) {
                   ) : null}
                 </TooltipContent>
               </Tooltip>
-
               {profile ? (
                 <div className="flex items-center gap-2 pl-2">
                   <span className="hidden sm:block text-sm text-foreground">
