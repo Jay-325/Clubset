@@ -264,6 +264,9 @@ export type TransactionRow = {
   occurred_on: string;
   created_at: string;
   updated_at: string;
+  voided_at: string | null;
+  voided_by: string | null;
+  void_reason: string | null;
 };
 
 export type BudgetRow = {

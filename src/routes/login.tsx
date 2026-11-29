@@ -274,6 +274,15 @@ function LoginPage() {
                   Continue
                 </Button>
 
+                <p className="text-right">
+                  <Link
+                    to="/forgot-password"
+                    className="text-sm text-muted-foreground underline underline-offset-4 hover:text-secondary-foreground"
+                  >
+                    Forgot password?
+                  </Link>
+                </p>
+
                 <TurnstileWidget ref={studentCaptchaRef} onToken={setStudentCaptchaToken} />
               </form>
 

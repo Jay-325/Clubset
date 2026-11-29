@@ -23,6 +23,8 @@ const mockSignUp = vi.hoisted(() => vi.fn().mockResolvedValue({ data: null, erro
 const mockUpdateUser = vi.hoisted(() => vi.fn().mockResolvedValue({ error: null }));
 const mockSignInWithPassword = vi.hoisted(() => vi.fn().mockResolvedValue({ error: null }));
 const mockSignInWithOtp = vi.hoisted(() => vi.fn().mockResolvedValue({ error: null }));
+const mockResetPasswordForEmail = vi.hoisted(() => vi.fn().mockResolvedValue({ error: null }));
+const mockVerifyOtp = vi.hoisted(() => vi.fn().mockResolvedValue({ data: null, error: null }));
 const mockRpc = vi.hoisted(() => vi.fn());
 const mockEnforceAuthRateLimit = vi.hoisted(() => vi.fn().mockResolvedValue({ allowed: true }));
 const mockOAuthRedirectUrl = vi.hoisted(() => vi.fn(() => "http://localhost/login"));
@@ -56,6 +58,8 @@ vi.mock("@/lib/supabase/client", () => ({
       updateUser: mockUpdateUser,
       signInWithPassword: mockSignInWithPassword,
       signInWithOtp: mockSignInWithOtp,
+      resetPasswordForEmail: mockResetPasswordForEmail,
+      verifyOtp: mockVerifyOtp,
     },
   })),
 }));
@@ -73,6 +77,8 @@ import {
   useSignIn,
   useAdminLogin,
   useChangePassword,
+  useForgotPassword,
+  useResetPassword,
   normalizeAuthError,
   useGoogleSignIn,
 } from "./queries";
@@ -105,6 +111,8 @@ beforeEach(() => {
       updateUser: mockUpdateUser,
       signInWithPassword: mockSignInWithPassword,
       signInWithOtp: mockSignInWithOtp,
+      resetPasswordForEmail: mockResetPasswordForEmail,
+      verifyOtp: mockVerifyOtp,
     },
   } as any);
 });
@@ -748,5 +756,192 @@ describe("normalizeAuthError", () => {
     expect(normalizeAuthError(new TypeError("Failed to fetch"))).toBe(
       "We couldn't reach the sign-in service. Check your connection and try again.",
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// useForgotPassword: sends a password-reset email, rate-limited, neutral
+// ---------------------------------------------------------------------------
+
+describe("useForgotPassword", () => {
+  const wrapper = makeWrapper(
+    new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: 0 } },
+    }),
+  );
+
+  beforeEach(() => {
+    mockEnforceAuthRateLimit.mockResolvedValue({ allowed: true });
+    mockResetPasswordForEmail.mockResolvedValue({ error: null });
+  });
+
+  it("rate-limits before calling resetPasswordForEmail", async () => {
+    const { result } = renderHook(() => useForgotPassword(), { wrapper });
+
+    await act(async () => {
+      await result.current.mutateAsync({ email: "student@school.edu" });
+    });
+
+    expect(mockedEnforceAuthRateLimit).toHaveBeenCalledWith({
+      data: { email: "student@school.edu", operation: "password_reset" },
+    });
+    expect(mockedEnforceAuthRateLimit.mock.invocationCallOrder[0]!).toBeLessThan(
+      mockResetPasswordForEmail.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it("calls resetPasswordForEmail with the normalized email and canonical redirect", async () => {
+    const { result } = renderHook(() => useForgotPassword(), { wrapper });
+
+    await act(async () => {
+      await result.current.mutateAsync({ email: "  Student@School.Edu  " });
+    });
+
+    expect(mockResetPasswordForEmail).toHaveBeenCalledWith("student@school.edu", {
+      redirectTo: "https://clubset.vercel.app/login",
+    });
+  });
+
+  it("resolves successfully even when the email has no account (no enumeration)", async () => {
+    const { result } = renderHook(() => useForgotPassword(), { wrapper });
+
+    await expect(
+      act(async () => {
+        await result.current.mutateAsync({ email: "unknown@school.edu" });
+      }),
+    ).resolves.toBeUndefined();
+    expect(mockResetPasswordForEmail).toHaveBeenCalled();
+  });
+
+  it("rejects and never calls resetPasswordForEmail when rate limited", async () => {
+    mockEnforceAuthRateLimit.mockResolvedValue({ allowed: false });
+
+    const { result } = renderHook(() => useForgotPassword(), { wrapper });
+
+    await expect(
+      act(async () => {
+        await result.current.mutateAsync({ email: "student@school.edu" });
+      }),
+    ).rejects.toThrow("Too many requests. Please wait a moment and try again.");
+
+    expect(mockResetPasswordForEmail).not.toHaveBeenCalled();
+  });
+
+  it("forwards the Turnstile captcha token to resetPasswordForEmail", async () => {
+    const { result } = renderHook(() => useForgotPassword(), { wrapper });
+
+    await act(async () => {
+      await result.current.mutateAsync({
+        email: "student@school.edu",
+        captchaToken: "token-reset",
+      });
+    });
+
+    expect(mockResetPasswordForEmail).toHaveBeenCalledWith("student@school.edu", {
+      redirectTo: "https://clubset.vercel.app/login",
+      captchaToken: "token-reset",
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// useResetPassword: verifies recovery OTP then updates the password
+// ---------------------------------------------------------------------------
+
+describe("useResetPassword", () => {
+  const wrapper = makeWrapper(
+    new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: 0 } },
+    }),
+  );
+
+  beforeEach(() => {
+    mockAssertPasswordNotBreached.mockResolvedValue(undefined);
+    mockVerifyOtp.mockResolvedValue({ data: null, error: null });
+    mockUpdateUser.mockResolvedValue({ error: null });
+  });
+
+  it("verifies the recovery OTP before calling updateUser", async () => {
+    const { result } = renderHook(() => useResetPassword(), { wrapper });
+
+    await act(async () => {
+      await result.current.mutateAsync({
+        token_hash: "abc123",
+        password: "a-long-unique-passphrase",
+      });
+    });
+
+    expect(mockVerifyOtp).toHaveBeenCalledWith({ token_hash: "abc123", type: "recovery" });
+    expect(mockVerifyOtp.mock.invocationCallOrder[0]!).toBeLessThan(
+      mockUpdateUser.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it("calls updateUser with the new password after successful OTP verification", async () => {
+    const { result } = renderHook(() => useResetPassword(), { wrapper });
+
+    await act(async () => {
+      await result.current.mutateAsync({
+        token_hash: "abc123",
+        password: "a-long-unique-passphrase",
+      });
+    });
+
+    expect(mockUpdateUser).toHaveBeenCalledWith({ password: "a-long-unique-passphrase" });
+  });
+
+  it("runs the breach check before updateUser", async () => {
+    const { result } = renderHook(() => useResetPassword(), { wrapper });
+
+    await act(async () => {
+      await result.current.mutateAsync({
+        token_hash: "abc123",
+        password: "a-long-unique-passphrase",
+      });
+    });
+
+    expect(mockAssertPasswordNotBreached).toHaveBeenCalledWith("a-long-unique-passphrase");
+    expect(mockAssertPasswordNotBreached.mock.invocationCallOrder[0]!).toBeLessThan(
+      mockUpdateUser.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it("rejects and never calls updateUser when OTP verification fails", async () => {
+    mockVerifyOtp.mockResolvedValue({ data: null, error: new Error("Invalid token") });
+
+    const { result } = renderHook(() => useResetPassword(), { wrapper });
+
+    await expect(
+      act(async () => {
+        await result.current.mutateAsync({
+          token_hash: "bad-token",
+          password: "a-long-unique-passphrase",
+        });
+      }),
+    ).rejects.toThrow("Invalid token");
+
+    expect(mockUpdateUser).not.toHaveBeenCalled();
+  });
+
+  it("rejects and never calls updateUser when the password is breached", async () => {
+    mockAssertPasswordNotBreached.mockRejectedValue(
+      new Error(
+        "This password has appeared in a known data breach. Please choose a different password.",
+      ),
+    );
+
+    const { result } = renderHook(() => useResetPassword(), { wrapper });
+
+    await expect(
+      act(async () => {
+        await result.current.mutateAsync({
+          token_hash: "abc123",
+          password: "password",
+        });
+      }),
+    ).rejects.toThrow();
+
+    expect(mockVerifyOtp).toHaveBeenCalled();
+    expect(mockUpdateUser).not.toHaveBeenCalled();
   });
 });

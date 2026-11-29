@@ -6,16 +6,30 @@ import {
   ChevronLeft,
   CreditCard,
   DollarSign,
+  Download,
   Plus,
   Target,
   TrendingDown,
   TrendingUp,
   Users,
 } from "lucide-react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type UseMutationResult,
+} from "@tanstack/react-query";
 
 import { ClubShell } from "@/components/club/ClubShell";
 import { PageHeader } from "@/components/app-shell";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -43,6 +57,9 @@ import { getSupabaseClient } from "@/lib/supabase/client";
 import { useClubContext } from "@/lib/hooks/use-club";
 import { useClubAccess } from "@/lib/hooks/use-club-access";
 import { EXPENSE_CATEGORIES, INCOME_CATEGORIES } from "@/lib/domain";
+import { csvEscape } from "@/lib/csv";
+import { duesToCsv, transactionsToCsv } from "@/lib/finance/csv-export";
+import { normalizeAuthError, useVoidTransaction } from "@/lib/queries";
 import type { DuesRow, ProfileRow, TransactionRow } from "@/lib/types/database";
 import { toast } from "sonner";
 
@@ -110,8 +127,26 @@ function FinanceContent() {
   const { clubId } = useParams({ from: "/clubs/$clubId/finance" });
   const context = useClubContext(clubId);
   const [activeTool, setActiveTool] = useState<ToolKey | null>(null);
+  const [voidingTxId, setVoidingTxId] = useState<string | null>(null);
+  const [voidReason, setVoidReason] = useState("");
 
   const { club, mayManage: canManage } = useClubAccess(clubId, "manage_finances");
+  const voidTransaction = useVoidTransaction();
+
+  const handleVoidTransaction = async (txId: string) => {
+    if (!voidReason.trim()) {
+      toast("Please enter a reason for voiding.");
+      return;
+    }
+    try {
+      await voidTransaction.mutateAsync({ clubId, target_tx: txId, reason: voidReason.trim() });
+      setVoidingTxId(null);
+      setVoidReason("");
+      toast("Transaction voided.");
+    } catch {
+      // Error shown via voidTransaction.error below.
+    }
+  };
 
   const finances = useQuery({
     queryKey: ["club", clubId, "finances"],
@@ -133,7 +168,7 @@ function FinanceContent() {
       const supabase = getSupabaseClient();
       const { data, error } = await supabase
         .from("transactions")
-        .select("*")
+        .select("*, voided_at, voided_by, void_reason")
         .eq("club_id", clubId)
         .order("occurred_on", { ascending: false })
         .limit(200);
@@ -234,10 +269,67 @@ function FinanceContent() {
           {activeTool === "budget" && <BudgetOverview transactions={allTransactions} />}
           {activeTool === "fundraiser" && <FundraiserTracker transactions={allTransactions} />}
           {activeTool === "expenses" && (
-            <ExpenseLedger clubId={clubId} transactions={allTransactions} canManage={canManage} />
+            <ExpenseLedger
+              clubId={clubId}
+              transactions={allTransactions}
+              canManage={canManage}
+              voidingTxId={voidingTxId}
+              voidReason={voidReason}
+              setVoidReason={setVoidReason}
+              setVoidingTxId={setVoidingTxId}
+              onVoidTransaction={handleVoidTransaction}
+              voidTransaction={voidTransaction}
+            />
           )}
           {activeTool === "dues" && <DuesTracker clubId={clubId} canManage={canManage} />}
         </div>
+      )}
+
+      {/* Void transaction confirmation dialog */}
+      {voidingTxId && (
+        <Dialog
+          open={Boolean(voidingTxId)}
+          onOpenChange={(open) => setVoidingTxId(open ? voidingTxId : null)}
+        >
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Void transaction</DialogTitle>
+              <DialogDescription>
+                Enter a reason for voiding. The original record is preserved and an offsetting
+                transaction is created so the balance stays accurate.
+              </DialogDescription>
+            </DialogHeader>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleVoidTransaction(voidingTxId!);
+              }}
+            >
+              <DialogContent>
+                <Input
+                  value={voidReason}
+                  onChange={(e) => setVoidReason(e.target.value)}
+                  placeholder="Reason for voiding (required)"
+                  className="mb-4"
+                />
+                {voidTransaction.error ? (
+                  <p className="text-sm text-destructive mb-4">
+                    {normalizeAuthError(voidTransaction.error)}
+                  </p>
+                ) : null}
+              </DialogContent>
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={() => setVoidingTxId(null)}>
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={voidTransaction.isPending || !voidReason.trim()}>
+                  {voidTransaction.isPending ? <SkeletonSpinner className="mr-2 size-4" /> : null}
+                  Void transaction
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
       )}
     </>
   );
@@ -266,9 +358,7 @@ function RecentActivity({ transactions }: { transactions: TransactionRow[] }) {
                 style={staggerStyle(index)}
               >
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-medium">
-                    {row.description || row.category}
-                  </p>
+                  <p className="truncate text-sm font-medium">{row.description || row.category}</p>
                   <p className="text-xs text-muted-foreground">
                     {row.category} · {row.occurred_on}
                   </p>
@@ -427,7 +517,9 @@ function FundraiserTracker({ transactions }: { transactions: TransactionRow[] })
             <div className="text-right text-sm">
               <p className="text-muted-foreground">
                 Fundraisers:{" "}
-                <span className="font-semibold text-emerald-600">${totalFundraiser.toFixed(2)}</span>
+                <span className="font-semibold text-emerald-600">
+                  ${totalFundraiser.toFixed(2)}
+                </span>
                 {" · "}Total:{" "}
                 <span className="font-semibold text-emerald-600">${totalAll.toFixed(2)}</span>
               </p>
@@ -491,13 +583,31 @@ function ExpenseLedger({
   clubId,
   transactions,
   canManage,
+  voidingTxId,
+  voidReason,
+  setVoidReason,
+  setVoidingTxId,
+  onVoidTransaction,
+  voidTransaction,
 }: {
   clubId: string;
   transactions: TransactionRow[];
   canManage: boolean;
+  voidingTxId: string | null;
+  voidReason: string;
+  setVoidReason: (value: string) => void;
+  setVoidingTxId: (value: string | null) => void;
+  onVoidTransaction: (txId: string) => void;
+  voidTransaction: UseMutationResult<
+    void,
+    Error,
+    { clubId: string; target_tx: string; reason: string },
+    unknown
+  >;
 }) {
   const queryClient = useQueryClient();
-  const expenses = transactions.filter((tx) => tx.type === "expense");
+  const expenses = transactions.filter((tx) => tx.type === "expense" && !tx.voided_at);
+  const voided = transactions.filter((tx) => tx.type === "expense" && tx.voided_at);
   const totalExpenses = sumAmounts(expenses);
 
   const [amount, setAmount] = useState("");
@@ -527,6 +637,19 @@ function ExpenseLedger({
 
   const valid = Number(amount) > 0;
 
+  const handleExportCsv = () => {
+    const csv = transactionsToCsv(expenses);
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.setAttribute("href", url);
+    link.setAttribute("download", `clubset-expenses-${new Date().toISOString().slice(0, 10)}.csv`);
+    link.style.visibility = "hidden";
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
   return (
     <Card>
       <CardHeader>
@@ -535,9 +658,17 @@ function ExpenseLedger({
             <CardTitle className="text-base">Expense Ledger</CardTitle>
             <CardDescription>All club expenses in one spreadsheet view</CardDescription>
           </div>
-          <p className="text-sm font-semibold text-red-600">
-            Total: -${totalExpenses.toFixed(2)}
-          </p>
+          <div className="flex items-end gap-2">
+            {canManage ? (
+              <Button type="button" size="sm" onClick={handleExportCsv}>
+                <Download className="mr-2 size-4" />
+                Export CSV
+              </Button>
+            ) : null}
+            <p className="text-sm font-semibold text-red-600">
+              Total: -${totalExpenses.toFixed(2)}
+            </p>
+          </div>
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -599,7 +730,7 @@ function ExpenseLedger({
         ) : null}
 
         {/* Expense table */}
-        {expenses.length === 0 ? (
+        {expenses.length === 0 && voided.length === 0 ? (
           <p className="py-6 text-center text-sm text-muted-foreground">
             No expenses recorded yet.
           </p>
@@ -612,6 +743,7 @@ function ExpenseLedger({
                   <TableHead>Description</TableHead>
                   <TableHead>Category</TableHead>
                   <TableHead className="text-right">Amount</TableHead>
+                  {canManage ? <TableHead className="text-right">Status</TableHead> : null}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -627,6 +759,48 @@ function ExpenseLedger({
                     <TableCell className="text-right font-semibold text-red-600">
                       -${Number(tx.amount).toFixed(2)}
                     </TableCell>
+                    {canManage ? (
+                      <TableCell className="text-right">
+                        {tx.voided_at ? (
+                          <Badge variant="secondary">Voided</Badge>
+                        ) : (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              setVoidingTxId(tx.id);
+                              setVoidReason("");
+                            }}
+                            disabled={voidingTxId !== null || voidTransaction.isPending}
+                          >
+                            Void
+                          </Button>
+                        )}
+                      </TableCell>
+                    ) : null}
+                  </TableRow>
+                ))}
+                {voided.map((tx, index) => (
+                  <TableRow
+                    key={tx.id}
+                    className="animate-in fade-in opacity-50"
+                    style={staggerStyle(index + expenses.length)}
+                  >
+                    <TableCell className="whitespace-nowrap text-muted-foreground">
+                      {tx.occurred_on}
+                    </TableCell>
+                    <TableCell className="font-medium">{tx.description || "—"} (voided)</TableCell>
+                    <TableCell>
+                      <Badge variant="outline">{tx.category}</Badge>
+                    </TableCell>
+                    <TableCell className="text-right font-semibold text-red-600">
+                      -${Number(tx.amount).toFixed(2)}
+                    </TableCell>
+                    {canManage ? (
+                      <TableCell className="text-right">
+                        <Badge variant="secondary">Voided</Badge>
+                      </TableCell>
+                    ) : null}
                   </TableRow>
                 ))}
                 <TableRow className="border-t-2 font-semibold">
@@ -683,6 +857,19 @@ function DuesTracker({ clubId, canManage }: { clubId: string; canManage: boolean
     .reduce((sum, row) => sum + Number(row.amount), 0);
   const paidCount = rows.filter((row) => row.status === "paid").length;
 
+  const handleExportDuesCsv = () => {
+    const csv = duesToCsv(rows);
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.setAttribute("href", url);
+    link.setAttribute("download", `clubset-dues-${new Date().toISOString().slice(0, 10)}.csv`);
+    link.style.visibility = "hidden";
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
   return (
     <Card>
       <CardHeader>
@@ -690,6 +877,14 @@ function DuesTracker({ clubId, canManage }: { clubId: string; canManage: boolean
           <div>
             <CardTitle className="text-base">Dues Tracker</CardTitle>
             <CardDescription>Track member dues and payment statuses</CardDescription>
+          </div>
+          <div className="flex items-end gap-2">
+            {canManage && rows.length > 0 ? (
+              <Button type="button" size="sm" onClick={handleExportDuesCsv}>
+                <Download className="mr-2 size-4" />
+                Export CSV
+              </Button>
+            ) : null}
           </div>
           {rows.length > 0 ? (
             <div className="text-right text-sm">
@@ -726,11 +921,7 @@ function DuesTracker({ clubId, canManage }: { clubId: string; canManage: boolean
               </TableHeader>
               <TableBody>
                 {rows.map((row, index) => (
-                  <TableRow
-                    key={row.id}
-                    className="animate-in fade-in"
-                    style={staggerStyle(index)}
-                  >
+                  <TableRow key={row.id} className="animate-in fade-in" style={staggerStyle(index)}>
                     <TableCell className="font-medium">
                       {row.profile?.full_name ?? "Member"}
                     </TableCell>

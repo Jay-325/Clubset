@@ -329,6 +329,102 @@ export function useChangePassword() {
   });
 }
 
+/**
+ * Void a transaction: marks it voided and creates an offsetting transaction
+ * so the club balance stays accurate. Authorization is enforced server-side
+ * by void_transaction() (manage_finances or is_club_admin). The UI additionally
+ * hides the void control from users without manage_finances, but that is a UX
+ * convenience, not a security boundary.
+ */
+export function useVoidTransaction() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: {
+      clubId: string;
+      target_tx: string;
+      reason: string;
+    }): Promise<void> => {
+      const supabase = getSupabaseClient();
+      // void_transaction() is added by a forward-only migration and is not yet
+      // in the generated Supabase types, so the RPC call is typed through any.
+      const rpc = supabase.rpc.bind(supabase) as unknown as (
+        name: string,
+        params: Record<string, unknown>,
+      ) => Promise<{ data: unknown; error: unknown }>;
+      const { error } = await rpc("void_transaction", {
+        target_tx: input.target_tx,
+        reason: input.reason,
+      });
+      if (error) throw error;
+    },
+    onSuccess: (_data, variables) => {
+      void queryClient.invalidateQueries({ queryKey: ["club", variables.clubId, "transactions"] });
+      void queryClient.invalidateQueries({ queryKey: ["club", variables.clubId, "finances"] });
+    },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Password recovery (PRD 44: public forgot-password / reset flow)
+// ---------------------------------------------------------------------------
+
+/**
+ * Request a password-reset email.
+ *
+ * Rate-limits before any Supabase Auth call that sends an email. The result is
+ * deliberately neutral: the hook resolves identically whether the email has an
+ * account or not, so the page can show the same message either way and never
+ * confirm or deny account existence (no email enumeration).
+ */
+export function useForgotPassword() {
+  return useMutation({
+    mutationFn: async (input: { email: string; captchaToken?: string }): Promise<void> => {
+      const normalized = normalizeEmail(input.email);
+      const supabase = getSupabaseClient();
+
+      const rateLimit = await enforceAuthRateLimit({
+        data: { email: normalized, operation: "password_reset" },
+      });
+      if (!rateLimit.allowed) {
+        throw new Error(RATE_LIMITED_MESSAGE);
+      }
+
+      const { error } = await supabase.auth.resetPasswordForEmail(normalized, {
+        redirectTo: emailRedirectUrl(),
+        ...(input.captchaToken ? { captchaToken: input.captchaToken } : {}),
+      });
+      if (error) throw error;
+    },
+  });
+}
+
+/**
+ * Complete a password reset from a recovery link.
+ *
+ * Verifies the recovery OTP from the emailed link, breach-checks the new
+ * password, then updates the user's password through the authenticated
+ * recovery session. Never treats an email address or URL parameter alone as
+ * proof of authorization -- only the verified OTP authorizes the change.
+ */
+export function useResetPassword() {
+  return useMutation({
+    mutationFn: async (input: { token_hash: string; password: string }): Promise<void> => {
+      const supabase = getSupabaseClient();
+
+      const { error: otpError } = await supabase.auth.verifyOtp({
+        token_hash: input.token_hash,
+        type: "recovery",
+      });
+      if (otpError) throw otpError;
+
+      await assertPasswordNotBreached(input.password);
+
+      const { error } = await supabase.auth.updateUser({ password: input.password });
+      if (error) throw error;
+    },
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Profile
 // ---------------------------------------------------------------------------
