@@ -144,6 +144,7 @@ function NewClubFlow() {
                     <input
                       type="radio"
                       name="type"
+                      value={option.value}
                       className="mt-1"
                       checked={type === option.value}
                       onChange={() => setType(option.value)}

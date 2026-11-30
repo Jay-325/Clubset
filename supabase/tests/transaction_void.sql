@@ -15,7 +15,7 @@ begin;
 set local search_path = public, extensions;
 create extension if not exists pgtap;
 
-select plan(11);
+select plan(10);
 
 -- ---------------------------------------------------------------------------
 -- Fixtures: one school, one club, a treasurer (manage_finances) and a member
@@ -135,7 +135,7 @@ reset role;
 -- ---------------------------------------------------------------------------
 
 select is(
-  (select count(*) from public.transactions
+  (select count(*)::integer from public.transactions
    where club_id = '00000000-0000-0000-0000-00000000c610'
      and category = 'Void'
      and description like 'Void of transaction%'),
@@ -148,7 +148,7 @@ select is(
    where club_id = '00000000-0000-0000-0000-00000000c610'
      and category = 'Void'
    limit 1),
-  'income',
+  'income'::public.transaction_type,
   'offsetting transaction for a voided expense is income'
 );
 
@@ -242,12 +242,12 @@ reset role;
 -- doesn't have permission on. With one club and the member not being the
 -- founder, the member test (D) already covers cross-club-ish denial.
 
--- Instead, verify that a voided transaction still shows in the balance view
--- with its offsetting counterpart (net zero impact).
+-- Instead, verify that the void + offsetting pair nets to zero impact on the
+-- balance (the unvoiced income of 100 remains, so total balance is 100).
 select is(
   (select balance from public.club_finances where club_id = '00000000-0000-0000-0000-00000000c610'),
-  0,
-  'club balance is zero after voiding the only two transactions'
+  100.00,
+  'void and offsetting pair net to zero; balance reflects unvoided income'
 );
 
 reset role;

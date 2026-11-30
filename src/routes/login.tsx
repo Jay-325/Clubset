@@ -8,10 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AuthDivider, GoogleAuthButton } from "@/components/auth/google-auth-button";
-import {
-  TurnstileWidget,
-  type TurnstileWidgetHandle,
-} from "@/components/auth/turnstile-widget";
+import { TurnstileWidget, type TurnstileWidgetHandle } from "@/components/auth/turnstile-widget";
 import { oauthErrorMessage, readOAuthError, removeOAuthErrorParams } from "@/lib/auth/oauth";
 import { cn } from "@/lib/utils";
 import { FadeIn } from "@/components/ui/motion";
@@ -126,6 +123,12 @@ function LoginPage() {
   const handleStudentLogin = async (event: React.FormEvent) => {
     event.preventDefault();
     setStudentMessage(null);
+    // Ensure a post-login destination exists so AuthProvider routes the user
+    // after sign-in. A `next` URL param already sets clubset_next; otherwise
+    // default to home. This is consumed exactly once by AuthProvider.
+    if (!sessionStorage.getItem("clubset_next")) {
+      sessionStorage.setItem("clubset_next", "/");
+    }
 
     try {
       if (!studentPassword) {

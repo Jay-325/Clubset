@@ -282,7 +282,11 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </header>
 
-        <main className="flex-1 overflow-y-auto min-w-0 p-4 sm:p-6 lg:p-8">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="flex-1 overflow-y-auto min-w-0 p-4 sm:p-6 lg:p-8"
+        >
           <FadeIn>{children}</FadeIn>
         </main>
 

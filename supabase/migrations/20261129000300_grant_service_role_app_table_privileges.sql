@@ -1,0 +1,35 @@
+-- ============================================================================
+-- Clubset :: 2026-11-29 -- restore service_role table privileges
+--
+-- WHY
+--   20261129000000 granted table privileges to `anon` and `authenticated` but
+--   not to `service_role`, and the local/hosted default ACL for schema `public`
+--   only covers those two roles. Verified live:
+--
+--     select has_table_privilege('service_role','public.schools','select');
+--     -> f      (same for 32 of the 34 public tables)
+--
+--   `service_role` bypasses RLS by design, but PostgreSQL still checks table
+--   privileges before RLS, so every server-side maintenance path (and the E2E
+--   seeding helpers) fails with 42501 permission denied. This is standard
+--   Supabase posture: service_role is the server-only credential and holds DML
+--   on application tables.
+--
+--   This does NOT touch `anon` or `authenticated`, so no browser-reachable
+--   surface changes. The service-role key is never shipped to the client.
+--
+-- WHAT
+--   Grant SELECT/INSERT/UPDATE/DELETE to `service_role` on every table in
+--   schema `public`. `admin_allowlist` and `rate_limits` already hold these
+--   grants (20261103000000, 20261107000000) and are included harmlessly.
+--
+--   Founder immutability is still enforced for service_role by the
+--   clubs_guard_founder trigger (supabase/tests/club_lifecycle.sql asserts
+--   42501 for that role), so this grant does not loosen that invariant.
+--
+-- ROLLBACK
+--   revoke select, insert, update, delete on all tables in schema public
+--     from service_role;
+-- ============================================================================
+
+grant select, insert, update, delete on all tables in schema public to service_role;

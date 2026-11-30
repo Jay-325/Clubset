@@ -108,6 +108,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   //     a student. Nothing here can widen that.
   // --------------------------------------------------------------------------
   const activationAttempted = useRef(false);
+  // Never reset within a page load: `activate_administrator()` must be called
+  // at most once. `page.goto()` remounts the app, so this ref resets on
+  // navigation, which is fine -- the RPC is idempotent (403 for non-allowlisted
+  // callers) and its only side effect is a profile refetch.
+  const activationRpcCalled = useRef(false);
+  // `clubset_next` (set by the login page) is consumed exactly once: after it
+  // drives a post-sign-in redirect it is removed, so a page reload or profile
+  // refetch cannot kick the user off the current page back to "/".
+  const postSignInRouted = useRef(false);
   useEffect(() => {
     if (!userId) {
       activationAttempted.current = false;
@@ -120,10 +129,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setActivationSettled(true);
       return;
     }
-    if (activationAttempted.current) {
+    if (activationRpcCalled.current) {
       setActivationSettled(true);
       return;
     }
+    // Mark as called synchronously so a re-run of this effect (e.g. after a
+    // profile refetch triggered by the RPC's invalidateQueries) cannot fire
+    // `activate_administrator()` a second time within this page load.
+    activationRpcCalled.current = true;
 
     let cancelled = false;
     const attempt = async () => {
@@ -172,24 +185,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // This is the single backstop for every route, so sign-in from /login, a
   // returned verification link, or token refresh all behave the same.
   // --------------------------------------------------------------------------
+  // Post-sign-in redirect. Incomplete students always go to onboarding.
+  // Complete students/administrators only redirect when `clubset_next` is
+  // present in sessionStorage (set by the login page before sign-in). It is
+  // consumed exactly once, so a page reload or profile refetch cannot redirect
+  // the user away from the page they are on.
   useEffect(() => {
     if (!session || !profile) return;
     if (!activationSettled) return; // let the activation handshake finish first
+    if (postSignInRouted.current) return; // already routed after sign-in
 
+    // Incomplete student profile: onboarding is the required next step.
+    // Consume clubset_next here too so it can't redirect to "/" later.
+    const next = sessionStorage.getItem("clubset_next");
+    sessionStorage.removeItem("clubset_next");
     if (profile.account_type === "student" && !profile.onboarding_complete) {
-      // Incomplete student profile: onboarding is the required next step.
       if (window.location.pathname !== "/onboarding") {
         void router.navigate({ to: "/onboarding" });
       }
+      postSignInRouted.current = true;
       return;
     }
 
-    // Complete student or administrator: continue to the intended destination.
-    const target = sessionStorage.getItem("clubset_next") ?? "/";
-    sessionStorage.removeItem("clubset_next");
-    if (window.location.pathname !== target) {
-      void router.navigate({ to: target });
+    // Complete student or administrator: continue to the saved return URL.
+    if (!next) return; // no pending return URL: stay on the current page
+    if (window.location.pathname !== next) {
+      void router.navigate({ to: next });
     }
+    postSignInRouted.current = true;
   }, [session, profile, activationSettled, router]);
 
   // The context value is a fresh object on every render, which would re-render

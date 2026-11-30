@@ -67,3 +67,7 @@ opencode.local.json
 *.sw?
 .vercel
 .env*
+
+# Playwright artifacts
+playwright-report/
+test-results/
