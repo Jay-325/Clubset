@@ -135,8 +135,8 @@ select is(
     where event_id = '00000000-0000-0000-0000-00000000c230'
       and user_id = '00000000-0000-0000-0000-00000000c202'
   ),
-  'attended'::public.attendance_status,
-  'a pending RSVP is confirmed as attended'
+  'rsvp_pending'::public.attendance_status,
+  'an unresolved RSVP stays pending after finalization'
 );
 
 select is(
