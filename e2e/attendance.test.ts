@@ -136,10 +136,17 @@ test.describe("Attendance roster (PGRST201 fix)", () => {
       .getByRole("button", { name: /Veto RSVP/ })
       .first()
       .click();
+    // Wait for the veto dialog to mount before confirming. Two buttons share
+    // the name "Veto RSVP" (roster button opens the dialog; dialog confirm
+    // button performs the veto), so scope the second click to the dialog.
+    await expect(lpage.getByRole("dialog")).toBeVisible();
     await lpage
+      .getByRole("dialog")
       .getByRole("button", { name: /Veto RSVP/ })
-      .last()
       .click();
+    // The dialog only closes after veto_rsvp()/correct_attendance() resolves,
+    // so waiting here ensures the RPC completes before the context closes.
+    await expect(lpage.getByRole("dialog")).toBeHidden();
 
     await lctx.close();
     // Veto records did_not_attend via correct_attendance; RSVP intent stays distinct.
@@ -156,38 +163,49 @@ test.describe("Attendance roster (PGRST201 fix)", () => {
 
     const student = await createTestUser(uniqueEmail("manual-student"), password);
     await makeMember(seeded.clubId, student.id);
+    // Unique name per run prevents matching stale profiles from prior runs.
+    const studentName = `Manual Test Student ${Date.now()}`;
     await serviceSupabase
       .from("profiles")
-      .update({ full_name: "Manual Test Student" })
+      .update({ full_name: studentName })
       .eq("id", student.id);
 
     const eventId = await seedEvent(seeded.clubId, "E2E Weekly Meeting");
 
-    const lctx = await browser.newContext();
-    const lpage = await lctx.newPage();
-    await login(lpage, seeded.email);
-    await goto(lpage, `/clubs/${seeded.clubId}/attendance`);
-    await lpage
-      .getByRole("button", { name: /E2E Weekly Meeting/ })
-      .first()
-      .click();
-    await lpage.waitForLoadState("networkidle");
+    try {
+      const lctx = await browser.newContext();
+      const lpage = await lctx.newPage();
+      await login(lpage, seeded.email);
+      await goto(lpage, `/clubs/${seeded.clubId}/attendance`);
+      await lpage
+        .getByRole("button", { name: /E2E Weekly Meeting/ })
+        .first()
+        .click();
+      await lpage.waitForLoadState("networkidle");
 
-    // No RSVP record exists yet, so the roster is empty.
-    await expect(lpage.getByText("Nobody has RSVPed for this event yet.")).toBeVisible();
+      // No RSVP record exists yet, so the roster is empty.
+      await expect(lpage.getByText("Nobody has RSVPed for this event yet.")).toBeVisible();
 
-    // Manual add: search for the student and add them.
-    await lpage.getByPlaceholder("Search a student").fill("Manual Test");
-    await lpage.getByRole("button", { name: "Manual Test Student" }).first().click();
+      // Manual add: search for the student by unique name and add them.
+      await lpage.getByPlaceholder("Search a student").fill(studentName);
+      await lpage.getByRole("button", { name: studentName }).click();
 
-    // The manually added student now appears on the roster as attended.
-    await expect(lpage.getByText("Manual Test Student")).toBeVisible();
-    await expect(lpage.getByText("added by a leader")).toBeVisible();
+      // The manually added student now appears on the roster as attended.
+      await expect(lpage.getByText(studentName)).toBeVisible();
+      await expect(lpage.getByText("added by a leader")).toBeVisible();
 
-    await lctx.close();
-    expect(await attendanceStatus(eventId, student.id)).toBe("attended");
-
-    await deleteSeededClub(seeded.clubId, seeded.userId);
+      await lctx.close();
+      expect(await attendanceStatus(eventId, student.id)).toBe("attended");
+    } finally {
+      // Clean up the student user (cascades to profile + attendance rows via
+      // ON DELETE CASCADE). deleteSeededClub only removes the club + leader.
+      try {
+        await serviceSupabase.auth.admin.deleteUser(student.id);
+      } catch {
+        // Ignore cleanup errors — the test result is what matters.
+      }
+      await deleteSeededClub(seeded.clubId, seeded.userId);
+    }
   });
 
   test("a non-leader member sees the read-only attendance experience", async ({ browser }) => {
