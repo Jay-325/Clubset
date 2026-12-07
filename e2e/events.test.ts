@@ -1,7 +1,9 @@
 import { test, expect } from "@playwright/test";
 import {
+  cleanupOrReport,
   createTestUser,
   deleteSeededClub,
+  deleteTestUser,
   goto,
   login,
   seedClubWithLeader,
@@ -19,14 +21,17 @@ function localDateTimeInput(date: Date) {
 
 test.describe("Events and attendance", () => {
   test("a leader creates an event and it appears under Upcoming", async ({ browser }) => {
-    const seeded = await seedClubWithLeader({
-      name: "E2E Event Club",
-      permissions: ["manage_events"],
-    });
-    const ctx = await browser.newContext();
-    const page = await ctx.newPage();
-
+    let seeded;
+    let ctx;
+    let testError;
     try {
+      seeded = await seedClubWithLeader({
+        name: "E2E Event Club",
+        permissions: ["manage_events"],
+      });
+      ctx = await browser.newContext();
+      const page = await ctx.newPage();
+
       await login(page, seeded.email);
       await goto(page, `/clubs/${seeded.clubId}/events`);
       await expect(page.getByRole("heading", { name: /events/i })).toBeVisible();
@@ -41,34 +46,52 @@ test.describe("Events and attendance", () => {
       // The created event is rendered from the server, not from local state.
       await expect(page.getByText("E2E Weekly Meeting")).toBeVisible();
       await expect(page.getByText("Nothing scheduled yet")).toHaveCount(0);
+    } catch (err) {
+      testError = err;
     } finally {
-      await ctx.close();
-      await deleteSeededClub(seeded.clubId, seeded.userId);
+      if (ctx) await ctx.close();
+      // Attempt every cleanup even if an earlier operation fails; preserve the
+      // original test failure while reporting cleanup failures separately.
+      await cleanupOrReport(testError, () =>
+        seeded ? deleteSeededClub(seeded.clubId, seeded.userId) : undefined,
+      );
     }
   });
 
   test("non-member cannot see another club's events", async ({ browser }) => {
-    const seeded = await seedClubWithLeader({
-      name: "E2E Other Club",
-      permissions: [],
-    });
-    await seedEvent(seeded.clubId, "E2E Private Strategy Meeting");
-
-    const ctx = await browser.newContext();
-    const page = await ctx.newPage();
-
+    let seeded;
+    let ctx;
+    let outsiderId;
+    let testError;
     try {
+      seeded = await seedClubWithLeader({
+        name: "E2E Other Club",
+        permissions: [],
+      });
+      await seedEvent(seeded.clubId, "E2E Private Strategy Meeting");
+
+      ctx = await browser.newContext();
+      const page = await ctx.newPage();
       const email = uniqueEmail("outsider");
-      await createTestUser(email, password);
+      const user = await createTestUser(email, password);
+      outsiderId = user.id;
       await login(page, email, password);
       await goto(page, `/clubs/${seeded.clubId}/events`);
 
       // RLS denies the event rows, so the private title is never rendered.
       await expect(page.getByText("E2E Private Strategy Meeting")).toHaveCount(0);
       await expect(page.getByText("Nothing scheduled yet")).toBeVisible();
+    } catch (err) {
+      testError = err;
     } finally {
-      await ctx.close();
-      await deleteSeededClub(seeded.clubId, seeded.userId);
+      if (ctx) await ctx.close();
+      // Attempt every cleanup even if an earlier operation fails; preserve the
+      // original test failure while reporting cleanup failures separately.
+      await cleanupOrReport(
+        testError,
+        () => (outsiderId ? deleteTestUser(outsiderId) : undefined),
+        () => (seeded ? deleteSeededClub(seeded.clubId, seeded.userId) : undefined),
+      );
     }
   });
 });

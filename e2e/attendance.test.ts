@@ -1,7 +1,9 @@
 import { test, expect } from "@playwright/test";
 import {
+  cleanupOrReport,
   createTestUser,
   deleteSeededClub,
+  deleteTestUser,
   goto,
   login,
   seedClubWithLeader,
@@ -72,37 +74,50 @@ test.describe("Attendance roster (PGRST201 fix)", () => {
       permissions: ["manage_attendance", "manage_events"],
     });
 
-    const student = await createTestUser(uniqueEmail("roster-student"), password);
-    await makeMember(seeded.clubId, student.id);
-    // Give the student a display name so the roster can show it.
-    await serviceSupabase
-      .from("profiles")
-      .update({ full_name: "Roster Test Student" })
-      .eq("id", student.id);
+    let student;
+    let eventId;
+    let lctx;
+    let testError;
+    try {
+      student = await createTestUser(uniqueEmail("roster-student"), password);
+      await makeMember(seeded.clubId, student.id);
+      // Give the student a display name so the roster can show it.
+      await serviceSupabase
+        .from("profiles")
+        .update({ full_name: "Roster Test Student" })
+        .eq("id", student.id);
 
-    const eventId = await seedEvent(seeded.clubId, "E2E Weekly Meeting");
-    await rsvpGoing(eventId, student.id);
+      eventId = await seedEvent(seeded.clubId, "E2E Weekly Meeting");
+      await rsvpGoing(eventId, student.id);
 
-    const lctx = await browser.newContext();
-    const lpage = await lctx.newPage();
-    await login(lpage, seeded.email);
-    await goto(lpage, `/clubs/${seeded.clubId}/attendance`);
-    await lpage
-      .getByRole("button", { name: /E2E Weekly Meeting/ })
-      .first()
-      .click();
-    // Let the attendance query (and its profiles embed) settle as the leader.
-    await lpage.waitForLoadState("networkidle");
+      lctx = await browser.newContext();
+      const lpage = await lctx.newPage();
+      await login(lpage, seeded.email);
+      await goto(lpage, `/clubs/${seeded.clubId}/attendance`);
+      await lpage
+        .getByRole("button", { name: /E2E Weekly Meeting/ })
+        .first()
+        .click();
+      // Let the attendance query (and its profiles embed) settle as the leader.
+      await lpage.waitForLoadState("networkidle");
 
-    // Roster query must not throw PGRST201; the RSVP record must appear.
-    await expect(lpage.getByText("Nobody has RSVPed for this event yet.")).toBeHidden();
-    await expect(lpage.getByText("Roster Test Student")).toBeVisible();
-    await expect(
-      lpage.locator("li").filter({ hasText: "Roster Test Student" }).getByText("from RSVP")
-    ).toBeVisible();
-
-    await lctx.close();
-    await deleteSeededClub(seeded.clubId, seeded.userId);
+      // Roster query must not throw PGRST201; the RSVP record must appear.
+      await expect(lpage.getByText("Nobody has RSVPed for this event yet.")).toBeHidden();
+      await expect(lpage.getByText("Roster Test Student")).toBeVisible();
+      await expect(
+        lpage.locator("li").filter({ hasText: "Roster Test Student" }).getByText("from RSVP"),
+      ).toBeVisible();
+    } catch (err) {
+      testError = err;
+    } finally {
+      if (lctx) await lctx.close();
+      // Attempt every deletion even if an earlier cleanup operation fails.
+      await cleanupOrReport(
+        testError,
+        () => deleteTestUser(student?.id),
+        () => deleteSeededClub(seeded.clubId, seeded.userId),
+      );
+    }
   });
 
   test("a leader can veto an RSVP through the roster UI", async ({ browser }) => {
@@ -111,48 +126,62 @@ test.describe("Attendance roster (PGRST201 fix)", () => {
       permissions: ["manage_attendance", "manage_events"],
     });
 
-    const student = await createTestUser(uniqueEmail("veto-student"), password);
-    await makeMember(seeded.clubId, student.id);
-    await serviceSupabase
-      .from("profiles")
-      .update({ full_name: "Veto Test Student" })
-      .eq("id", student.id);
+    let student;
+    let eventId;
+    let lctx;
+    let testError;
+    try {
+      student = await createTestUser(uniqueEmail("veto-student"), password);
+      await makeMember(seeded.clubId, student.id);
+      await serviceSupabase
+        .from("profiles")
+        .update({ full_name: "Veto Test Student" })
+        .eq("id", student.id);
 
-    const eventId = await seedEvent(seeded.clubId, "E2E Weekly Meeting");
-    await rsvpGoing(eventId, student.id);
+      eventId = await seedEvent(seeded.clubId, "E2E Weekly Meeting");
+      await rsvpGoing(eventId, student.id);
 
-    const lctx = await browser.newContext();
-    const lpage = await lctx.newPage();
-    await login(lpage, seeded.email);
-    await goto(lpage, `/clubs/${seeded.clubId}/attendance`);
-    await lpage
-      .getByRole("button", { name: /E2E Weekly Meeting/ })
-      .first()
-      .click();
-    await lpage.waitForLoadState("networkidle");
+      lctx = await browser.newContext();
+      const lpage = await lctx.newPage();
+      await login(lpage, seeded.email);
+      await goto(lpage, `/clubs/${seeded.clubId}/attendance`);
+      await lpage
+        .getByRole("button", { name: /E2E Weekly Meeting/ })
+        .first()
+        .click();
+      await lpage.waitForLoadState("networkidle");
 
-    await expect(lpage.getByText("Veto Test Student")).toBeVisible();
-    await lpage
-      .getByRole("button", { name: /Veto RSVP/ })
-      .first()
-      .click();
-    // Wait for the veto dialog to mount before confirming. Two buttons share
-    // the name "Veto RSVP" (roster button opens the dialog; dialog confirm
-    // button performs the veto), so scope the second click to the dialog.
-    await expect(lpage.getByRole("dialog")).toBeVisible();
-    await lpage
-      .getByRole("dialog")
-      .getByRole("button", { name: /Veto RSVP/ })
-      .click();
-    // The dialog only closes after veto_rsvp()/correct_attendance() resolves,
-    // so waiting here ensures the RPC completes before the context closes.
-    await expect(lpage.getByRole("dialog")).toBeHidden();
-
-    await lctx.close();
-    // Veto records did_not_attend via correct_attendance; RSVP intent stays distinct.
-    expect(await attendanceStatus(eventId, student.id)).toBe("did_not_attend");
-
-    await deleteSeededClub(seeded.clubId, seeded.userId);
+      await expect(lpage.getByText("Veto Test Student")).toBeVisible();
+      await lpage
+        .getByRole("button", { name: /Veto RSVP/ })
+        .first()
+        .click();
+      // Wait for the veto dialog to mount before confirming. Two buttons share
+      // the name "Veto RSVP" (roster button opens the dialog; dialog confirm
+      // button performs the veto), so scope the second click to the dialog.
+      await expect(lpage.getByRole("dialog")).toBeVisible();
+      await lpage
+        .getByRole("dialog")
+        .getByRole("button", { name: /Veto RSVP/ })
+        .click();
+      // The dialog only closes after veto_rsvp()/correct_attendance() resolves,
+      // so waiting here ensures the RPC completes before the context closes.
+      await expect(lpage.getByRole("dialog")).toBeHidden();
+      // Veto records did_not_attend via correct_attendance; RSVP intent stays
+      // distinct. Assert before deletion; the assertion runs in `try` so a
+      // failure still runs `finally` cleanup and never masks it.
+      expect(await attendanceStatus(eventId, student.id)).toBe("did_not_attend");
+    } catch (err) {
+      testError = err;
+    } finally {
+      if (lctx) await lctx.close();
+      // Attempt every deletion even if an earlier cleanup operation fails.
+      await cleanupOrReport(
+        testError,
+        () => deleteTestUser(student?.id),
+        () => deleteSeededClub(seeded.clubId, seeded.userId),
+      );
+    }
   });
 
   test("a leader can add manual attendance through the roster UI", async ({ browser }) => {
@@ -161,19 +190,24 @@ test.describe("Attendance roster (PGRST201 fix)", () => {
       permissions: ["manage_attendance", "manage_events"],
     });
 
-    const student = await createTestUser(uniqueEmail("manual-student"), password);
-    await makeMember(seeded.clubId, student.id);
-    // Unique name per run prevents matching stale profiles from prior runs.
-    const studentName = `Manual Test Student ${Date.now()}`;
-    await serviceSupabase
-      .from("profiles")
-      .update({ full_name: studentName })
-      .eq("id", student.id);
-
-    const eventId = await seedEvent(seeded.clubId, "E2E Weekly Meeting");
-
+    let student;
+    let eventId;
+    let studentName;
+    let lctx;
+    let testError;
     try {
-      const lctx = await browser.newContext();
+      student = await createTestUser(uniqueEmail("manual-student"), password);
+      await makeMember(seeded.clubId, student.id);
+      // Unique name per run prevents matching stale profiles from prior runs.
+      studentName = `Manual Test Student ${Date.now()}`;
+      await serviceSupabase
+        .from("profiles")
+        .update({ full_name: studentName })
+        .eq("id", student.id);
+
+      eventId = await seedEvent(seeded.clubId, "E2E Weekly Meeting");
+
+      lctx = await browser.newContext();
       const lpage = await lctx.newPage();
       await login(lpage, seeded.email);
       await goto(lpage, `/clubs/${seeded.clubId}/attendance`);
@@ -193,18 +227,19 @@ test.describe("Attendance roster (PGRST201 fix)", () => {
       // The manually added student now appears on the roster as attended.
       await expect(lpage.getByText(studentName)).toBeVisible();
       await expect(lpage.getByText("added by a leader")).toBeVisible();
-
-      await lctx.close();
+      // Assert before deletion; runs in `try` so a failure still runs `finally`
+      // cleanup and never masks it.
       expect(await attendanceStatus(eventId, student.id)).toBe("attended");
+    } catch (err) {
+      testError = err;
     } finally {
-      // Clean up the student user (cascades to profile + attendance rows via
-      // ON DELETE CASCADE). deleteSeededClub only removes the club + leader.
-      try {
-        await serviceSupabase.auth.admin.deleteUser(student.id);
-      } catch {
-        // Ignore cleanup errors — the test result is what matters.
-      }
-      await deleteSeededClub(seeded.clubId, seeded.userId);
+      if (lctx) await lctx.close();
+      // Attempt every deletion even if an earlier cleanup operation fails.
+      await cleanupOrReport(
+        testError,
+        () => deleteTestUser(student?.id),
+        () => deleteSeededClub(seeded.clubId, seeded.userId),
+      );
     }
   });
 
@@ -214,56 +249,75 @@ test.describe("Attendance roster (PGRST201 fix)", () => {
       permissions: ["manage_events"], // no manage_attendance
     });
 
-    const lctx = await browser.newContext();
-    const lpage = await lctx.newPage();
-    await login(lpage, seeded.email);
-    await goto(lpage, `/clubs/${seeded.clubId}/attendance`);
+    let lctx;
+    let testError;
+    try {
+      lctx = await browser.newContext();
+      const lpage = await lctx.newPage();
+      await login(lpage, seeded.email);
+      await goto(lpage, `/clubs/${seeded.clubId}/attendance`);
 
-    await expect(lpage.getByText("My attendance")).toBeVisible();
-    await expect(
-      lpage.getByRole("button", { name: /Confirm and finalize attendance/ }),
-    ).toHaveCount(0);
-    await expect(lpage.getByRole("button", { name: /Veto RSVP/ })).toHaveCount(0);
-
-    await lctx.close();
-    await deleteSeededClub(seeded.clubId, seeded.userId);
+      await expect(lpage.getByText("My attendance")).toBeVisible();
+      await expect(
+        lpage.getByRole("button", { name: /Confirm and finalize attendance/ }),
+      ).toHaveCount(0);
+      await expect(lpage.getByRole("button", { name: /Veto RSVP/ })).toHaveCount(0);
+    } catch (err) {
+      testError = err;
+    } finally {
+      if (lctx) await lctx.close();
+      // Clean up the club + leader. Best-effort; never masks the test failure.
+      await cleanupOrReport(testError, () => deleteSeededClub(seeded.clubId, seeded.userId));
+    }
   });
 });
 
 test.describe("Attendance finalization", () => {
-  test("finalizing without veto leaves an unconfirmed RSVP as pending", async ({
-    browser,
-  }) => {
+  test("finalizing without veto leaves an unconfirmed RSVP as pending", async ({ browser }) => {
     const seeded = await seedClubWithLeader({
       name: "E2E Attendance Defect Club",
       permissions: ["manage_attendance", "manage_events"],
     });
 
-    const student = await createTestUser(uniqueEmail("defect-student"), password);
-    await makeMember(seeded.clubId, student.id);
-    const eventId = await seedEvent(seeded.clubId, "E2E Weekly Meeting");
-    await rsvpGoing(eventId, student.id);
+    let student;
+    let eventId;
+    let lctx;
+    let testError;
+    try {
+      student = await createTestUser(uniqueEmail("defect-student"), password);
+      await makeMember(seeded.clubId, student.id);
+      eventId = await seedEvent(seeded.clubId, "E2E Weekly Meeting");
+      await rsvpGoing(eventId, student.id);
 
-    // Before finalization: the RSVP is an unconfirmed expectation, not attendance.
-    expect(await attendanceStatus(eventId, student.id)).toBe("rsvp_pending");
+      // Before finalization: the RSVP is an unconfirmed expectation, not attendance.
+      expect(await attendanceStatus(eventId, student.id)).toBe("rsvp_pending");
 
-    // --- Leader opens attendance and finalizes WITHOUT vetoing the no-show ---
-    const lctx = await browser.newContext();
-    const lpage = await lctx.newPage();
-    await login(lpage, seeded.email);
-    await goto(lpage, `/clubs/${seeded.clubId}/attendance`);
-    await lpage
-      .getByRole("button", { name: /E2E Weekly Meeting/ })
-      .first()
-      .click();
-    await lpage.getByRole("button", { name: /Confirm and finalize attendance/ }).click();
-    await expect(lpage.getByText("Finalized", { exact: true })).toBeVisible();
-    await lctx.close();
-
-    // FIXED: the student who never showed up keeps rsvp_pending, not attended credit.
-    expect(await attendanceStatus(eventId, student.id)).toBe("rsvp_pending");
-
-    await deleteSeededClub(seeded.clubId, seeded.userId);
+      // --- Leader opens attendance and finalizes WITHOUT vetoing the no-show ---
+      lctx = await browser.newContext();
+      const lpage = await lctx.newPage();
+      await login(lpage, seeded.email);
+      await goto(lpage, `/clubs/${seeded.clubId}/attendance`);
+      await lpage
+        .getByRole("button", { name: /E2E Weekly Meeting/ })
+        .first()
+        .click();
+      await lpage.getByRole("button", { name: /Confirm and finalize attendance/ }).click();
+      await expect(lpage.getByText("Finalized", { exact: true })).toBeVisible();
+      // FIXED: the student who never showed up keeps rsvp_pending, not attended
+      // credit. Assert before deletion; runs in `try` so a failure still runs
+      // `finally` cleanup and never masks it.
+      expect(await attendanceStatus(eventId, student.id)).toBe("rsvp_pending");
+    } catch (err) {
+      testError = err;
+    } finally {
+      if (lctx) await lctx.close();
+      // Attempt every deletion even if an earlier cleanup operation fails.
+      await cleanupOrReport(
+        testError,
+        () => deleteTestUser(student?.id),
+        () => deleteSeededClub(seeded.clubId, seeded.userId),
+      );
+    }
   });
 
   test("a member without manage_attendance cannot finalize attendance", async ({ browser }) => {
@@ -272,17 +326,24 @@ test.describe("Attendance finalization", () => {
       permissions: [],
     });
 
-    const lctx = await browser.newContext();
-    const lpage = await lctx.newPage();
-    await login(lpage, seeded.email);
-    await goto(lpage, `/clubs/${seeded.clubId}/attendance`);
+    let lctx;
+    let testError;
+    try {
+      lctx = await browser.newContext();
+      const lpage = await lctx.newPage();
+      await login(lpage, seeded.email);
+      await goto(lpage, `/clubs/${seeded.clubId}/attendance`);
 
-    await expect(lpage.getByText("My attendance")).toBeVisible();
-    await expect(
-      lpage.getByRole("button", { name: /Confirm and finalize attendance/ }),
-    ).toHaveCount(0);
-
-    await lctx.close();
-    await deleteSeededClub(seeded.clubId, seeded.userId);
+      await expect(lpage.getByText("My attendance")).toBeVisible();
+      await expect(
+        lpage.getByRole("button", { name: /Confirm and finalize attendance/ }),
+      ).toHaveCount(0);
+    } catch (err) {
+      testError = err;
+    } finally {
+      if (lctx) await lctx.close();
+      // Clean up the club + leader. Best-effort; never masks the test failure.
+      await cleanupOrReport(testError, () => deleteSeededClub(seeded.clubId, seeded.userId));
+    }
   });
 });

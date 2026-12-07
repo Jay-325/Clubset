@@ -134,53 +134,72 @@ export async function seedClubWithLeader({
 }) {
   const email = uniqueEmail("leader");
   const user = await createTestUser(email);
+  let clubId: string | undefined;
 
-  // Seeded leaders are treated as having completed onboarding so they land on
-  // the club page instead of the onboarding gate.
-  await serviceSupabase.from("profiles").update({ onboarding_complete: true }).eq("id", user.id);
+  try {
+    // Seeded leaders are treated as having completed onboarding so they land on
+    // the club page instead of the onboarding gate.
+    await serviceSupabase.from("profiles").update({ onboarding_complete: true }).eq("id", user.id);
 
-  const { data: school, error: schoolError } = await serviceSupabase
-    .from("schools")
-    .select("id")
-    .limit(1)
-    .single();
-  if (schoolError) throw schoolError;
+    const { data: school, error: schoolError } = await serviceSupabase
+      .from("schools")
+      .select("id")
+      .limit(1)
+      .single();
+    if (schoolError) throw schoolError;
 
-  const { data: club, error: clubError } = await serviceSupabase
-    .from("clubs")
-    .insert({
-      school_id: school!.id,
-      name,
-      description: "Seeded club for E2E",
-      type: "recreational",
-      status: "approved",
-      founder_id: user.id,
-    })
-    .select("id")
-    .single();
-  if (clubError) throw clubError;
+    const { data: club, error: clubError } = await serviceSupabase
+      .from("clubs")
+      .insert({
+        school_id: school!.id,
+        name,
+        description: "Seeded club for E2E",
+        type: "recreational",
+        status: "approved",
+        founder_id: user.id,
+      })
+      .select("id")
+      .single();
+    if (clubError) throw clubError;
+    clubId = club!.id;
 
-  const { error: membershipError } = await serviceSupabase.from("memberships").insert({
-    club_id: club!.id,
-    user_id: user.id,
-    status: "active",
-    joined_at: new Date().toISOString(),
-  });
-  if (membershipError) throw membershipError;
+    const { error: membershipError } = await serviceSupabase.from("memberships").insert({
+      club_id: club!.id,
+      user_id: user.id,
+      status: "active",
+      joined_at: new Date().toISOString(),
+    });
+    if (membershipError) throw membershipError;
 
-  const { data: role, error: roleError } = await serviceSupabase
-    .from("leadership_roles")
-    .insert({ club_id: club!.id, name: "E2E Leader", permissions })
-    .select("id")
-    .single();
-  if (roleError) throw roleError;
+    const { data: role, error: roleError } = await serviceSupabase
+      .from("leadership_roles")
+      .insert({ club_id: club!.id, name: "E2E Leader", permissions })
+      .select("id")
+      .single();
+    if (roleError) throw roleError;
 
-  const { error: assignmentError } = await serviceSupabase
-    .from("role_assignments")
-    .insert({ role_id: role!.id, club_id: club!.id, user_id: user.id });
-  if (assignmentError) throw assignmentError;
+    const { error: assignmentError } = await serviceSupabase
+      .from("role_assignments")
+      .insert({ role_id: role!.id, club_id: club!.id, user_id: user.id });
+    if (assignmentError) throw assignmentError;
 
-  return { clubId: club!.id, email, userId: user.id };
+    return { clubId: club!.id, email, userId: user.id };
+  } catch (error) {
+    // Seed failed midway: remove whatever was created so far so no test data
+    // leaks, then re-throw so the test still fails on the real problem.
+    if (clubId) {
+      const { error: clubError } = await serviceSupabase.from("clubs").delete().eq("id", clubId);
+      if (clubError && !isMissingRecord(clubError)) {
+        // Best-effort: surface but don't mask the original seed failure.
+        console.error("Partial-seed club cleanup failed:", clubError.message);
+      }
+    }
+    const { error: userError } = await serviceSupabase.auth.admin.deleteUser(user.id);
+    if (userError && !isMissingRecord(userError)) {
+      console.error("Partial-seed user cleanup failed:", userError.message);
+    }
+    throw error;
+  }
 }
 
 /** Seed one upcoming event so isolation tests have private data to look for. */
@@ -207,8 +226,71 @@ export async function seedExpense(clubId: string, amount: number, description: s
   if (error) throw error;
 }
 
-/** Remove a seeded club and its leader. Cascades cover memberships and roles. */
+/** Remove a seeded club and its leader. Cascades cover memberships, roles,
+ * events, RSVPs, attendance and transactions; deleting the leader user then
+ * cascades to the profile and any remaining profile-linked rows (dues, ...).
+ * Safe to call more than once. */
 export async function deleteSeededClub(clubId: string, userId: string) {
-  await serviceSupabase.from("clubs").delete().eq("id", clubId);
-  await serviceSupabase.auth.admin.deleteUser(userId);
+  await deleteTestClub(clubId);
+  await deleteTestUser(userId);
+}
+
+/** A deletion that found nothing to remove is not an error; anything else is.
+ *
+ * Only message-based missing-record signals are recognized. A bare 4xx code is
+ * deliberately NOT treated as missing: 4xx can mean permission, validation or
+ * constraint failures, which must surface. Database deletes matching zero rows
+ * normally return `error: null`, so they already count as success here. */
+function isMissingRecord(error: { message?: string; code?: string } | null): boolean {
+  if (!error) return false;
+  const msg = String(error.message ?? "").toLowerCase();
+  return msg.includes("not found") || msg.includes("does not exist") || msg.includes("no rows");
+}
+
+/** Delete a test-created club and everything owned by it. Safe to repeat.
+ *
+ * Supabase deletion calls return `{ error }`; they do not necessarily throw.
+ * Only a genuinely already-deleted/missing record counts as success. */
+export async function deleteTestClub(clubId: string) {
+  const { error } = await serviceSupabase.from("clubs").delete().eq("id", clubId);
+  if (error && !isMissingRecord(error)) throw error;
+}
+
+/** Delete a test-created auth user through the service client. Cascades to the
+ * profile and all profile-referenced rows. Safe to repeat.
+ *
+ * Supabase deletion calls return `{ error }`; they do not necessarily throw.
+ * Only a genuinely already-deleted/missing record counts as success. */
+export async function deleteTestUser(userId: string) {
+  const { error } = await serviceSupabase.auth.admin.deleteUser(userId);
+  if (error && !isMissingRecord(error)) throw error;
+}
+
+/** Run every cleanup operation, even if an earlier one fails, collecting
+ * failures. Preserve the caller's test/setup error when one exists; surface
+ * cleanup failures when the test otherwise passes; when both fail, preserve the
+ * original failure while reporting cleanup failures alongside it. */
+export async function cleanupOrReport(
+  testError: unknown | undefined,
+  ...ops: Array<() => Promise<unknown>>
+): Promise<void> {
+  const cleanupErrors: Error[] = [];
+  for (const op of ops) {
+    try {
+      await op();
+    } catch (err) {
+      cleanupErrors.push(err instanceof Error ? err : new Error(String(err)));
+    }
+  }
+  if (cleanupErrors.length === 0) {
+    if (testError) throw testError;
+    return;
+  }
+  const cleanupMsg = cleanupErrors.map((e) => e.message).join("; ");
+  if (testError) {
+    throw new Error(`${String(testError)} [cleanup also failed: ${cleanupMsg}]`, {
+      cause: testError,
+    });
+  }
+  throw new Error(`Cleanup failed: ${cleanupMsg}`);
 }

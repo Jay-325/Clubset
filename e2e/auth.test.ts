@@ -4,6 +4,7 @@ import {
   login,
   logout,
   createTestUser,
+  deleteTestUser,
   uniqueEmail,
   expectProtectedRedirect,
 } from "./helpers";
@@ -13,18 +14,26 @@ test.describe("Authentication", () => {
 
   test("login", async ({ page }) => {
     const email = uniqueEmail("student");
-    await createTestUser(email, password);
-    await login(page, email, password);
-    await expect(page).not.toHaveURL("/login");
+    const user = await createTestUser(email, password);
+    try {
+      await login(page, email, password);
+      await expect(page).not.toHaveURL("/login");
+    } finally {
+      await deleteTestUser(user.id);
+    }
   });
 
   test("logout and protected-route redirect", async ({ page }) => {
     const email = uniqueEmail("student");
-    await createTestUser(email, password);
-    await login(page, email, password);
-    await logout(page);
-    await expect(page).toHaveURL(/\/login$/);
-    await expectProtectedRedirect(page, "/my-clubs");
+    const user = await createTestUser(email, password);
+    try {
+      await login(page, email, password);
+      await logout(page);
+      await expect(page).toHaveURL(/\/login$/);
+      await expectProtectedRedirect(page, "/my-clubs");
+    } finally {
+      await deleteTestUser(user.id);
+    }
   });
 
   test("forgot-password shows neutral confirmation", async ({ page }) => {
