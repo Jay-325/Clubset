@@ -71,3 +71,4 @@ opencode.local.json
 # Playwright artifacts
 playwright-report/
 test-results/
+Clubset/

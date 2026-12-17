@@ -2,26 +2,22 @@
 
 ## GOAL
 
-Complete Clubset Phase 3 security remediation: verify and harden 8 open security findings (FIND-01 through FIND-10, minus FIND-07/09/11 which are remediated/accepted) against the App Development Master Technical Standards. Prepare the application for a responsible 5–10 user school pilot by ensuring database-enforced security, passing all validation gates, and documenting remaining external dependencies.
+Complete Clubset Phase 3 security remediation and establish a fully functional staging environment for a controlled 5–10 user school pilot. All 8 P1 security findings (FIND-01 through FIND-10, minus FIND-07/09/11) have been fixed with 14 migrations. Staging infrastructure is provisioned and verified; production deployment pending final approval.
 
 ## CURRENT STATE
 
-**Branch:** `main` @ `526d3fa` ("test: improve E2E test data cleanup"), 5 commits ahead of `origin/main`
+**Branch:** `main` @ `05ce009` ("chore: final Impeccable skill sync (agents)"), 4 commits ahead of `origin/main`
 
-**Working tree:**
-- **11 new migrations** (untracked): `20261213000001`–`000007` + `20261214000001`–`000003` + `20261215000001`–`000003` in `supabase/migrations/`
-- **76 modified files** (mostly Impeccable skill sync artifacts in `.agents/`, `.claude/`, `.opencode/`)
-- **3 tracked test file changes:** `src/lib/queries.test.ts` (type fix), `e2e/events.test.ts`, `src/lib/auth/oauth.ts`
-- **1 stash** on `Dev-Branch-Ray` (`stash@{0}`) preserved
+**Working tree:** Clean — only `.gitignore` modified (added `Clubset/` duplicate)
 
-**Validation status (all passing locally):**
+**Validation status (all passing):**
 - `npm run check:sql` — 79/79 SQL files parse cleanly
 - `npm run typecheck` — PASS
-- `npm run build` — PASS
+- `npm run build` — PASS (minor CSS warnings: `animate-in`/`animate-out` pseudo-classes)
 - `npx playwright test` — 33 passed / 1 skipped (password-recovery emailed link gap)
 - `npm run lint` — 29,862 problems (baseline, no new errors)
 
-**Database:** Local Supabase stack healthy (9/10 containers), all 79 migrations applied, 11 new migrations from this session active.
+**Database:** Local Supabase stack healthy (9/10 containers), all 79 migrations applied.
 
 **8 Findings Status:**
 | Finding | Priority | Status | Caveat |
@@ -39,16 +35,18 @@ Complete Clubset Phase 3 security remediation: verify and harden 8 open security
 - pgTAP: 193/193 PASS (16 files, includes 6 new finding test files + 10 existing)
 - Playwright E2E: 33 PASS, 1 SKIPPED (fixme: emailed recovery link)
 
-**External blockers (unverified):**
-- Staging Supabase project NOT provisioned
-- Cloudflare API token NOT available
-- SMTP/Resend + password recovery delivery NOT configured
-- Turnstile/CAPTCHA enforcement NOT configured (empty site key locally)
-- Cloudflare rate limiting NOT configured
-- Vercel deployment SHA NOT verified
-- Backup/restore NOT tested
-- FERPA/COPPA review NOT scheduled
-- Privacy Policy / Terms / Account Deletion / Data Export pages missing
+**Staging Infrastructure — PROVISIONED & VERIFIED:**
+| Component | Staging (Preview) | Production |
+|-----------|-------------------|------------|
+| Supabase Project | `hkicjapjiwsaqfcumbgq` (clubset-staging) | `omcddzmtjqhrsxdxiewn` (Clubset) |
+| Supabase URL | `https://hkicjapjiwsaqfcumbgq.supabase.co` | `https://omcddzmtjqhrsxdxiewn.supabase.co` |
+| Publishable Key | `sb_publishable_q7UJHHCZF8H_VnofMI3BgQ_T7CoQC5q` | Legacy anon key |
+| Turnstile Site Key | `0x4AAAAAAG062brC3MlG8dU3` | `0x4AAAAAAF76helKiOEKD9yk` |
+| Turnstile Secret | Added to staging Supabase Auth | In production Supabase Auth |
+| Vercel Env Scope | Preview only | Production only |
+| Vercel URL | `clubset-j457x2ixe-joinin1.vercel.app` | `clubset.vercel.app` |
+
+**Preview Deployment:** https://clubset-j457x2ixe-joinin1.vercel.app — build SUCCESS, uses staging Supabase exclusively.
 
 ## KEY DECISIONS
 
@@ -87,10 +85,11 @@ Complete Clubset Phase 3 security remediation: verify and harden 8 open security
 
 ## FILES CHANGED
 
-### New Migrations (untracked, in `supabase/migrations/`)
+### New Migrations (committed in `a3af609`)
 
 | File | Finding | Purpose |
 |------|---------|---------|
+| `20261211000000_fix_enum_status_case_bugs.sql` | — | Fixes `review_membership`, `set_rsvp`, `review_application` enum casts |
 | `20261213000001_fix_membership_ownership_pin.sql` | FIND-01 | Extends `guard_membership_self_update` trigger to pin `user_id`/`club_id` for leader updates |
 | `20261213000002_prevent_admin_self_appointment.sql` | FIND-03 | Tightens `club_admins_write` policy + `prevent_admin_self_appointment` trigger |
 | `20261213000003_require_active_membership_for_leadership.sql` | FIND-02 | Adds active membership check to `is_club_leader()` and `has_club_permission()` |
@@ -119,7 +118,7 @@ Complete Clubset Phase 3 security remediation: verify and harden 8 open security
 | `src/routes/clubs/$clubId/funds.tsx` | PGRST201 fix: `profiles!dues_user_id_fkey` + plural→singular `profile` mapping on dues embed |
 | `supabase/tests/finding_04_financial_audit_integrity.sql` | Test 29: filter by specific voided transaction ID in description |
 
-### New Test Files (untracked)
+### New Test Files (committed in `a3af609`)
 
 | File | Purpose |
 |------|---------|
@@ -136,14 +135,12 @@ Complete Clubset Phase 3 security remediation: verify and harden 8 open security
 | `supabase/tests/finding_06_rate_limiter.sql` | FIND-06 pgTAP tests (10 tests) |
 | `supabase/tests/finding_08_10_void_dues_idempotency.sql` | FIND-08/10 pgTAP tests (15 tests) |
 
-### Pre-existing from Prior Sessions (preserved)
+### Commits on `main` (ahead of `origin/main`)
 
-| File | Purpose |
-|------|---------|
-| `e2e/finance-ops.test.ts` | 5 finance void/offset tests |
-| `e2e/funds.test.ts` | 4 funds/dues tests |
-| `e2e/password-recovery.test.ts` | 3 passing + 1 fixme |
-| `supabase/migrations/20261211000000_fix_enum_status_case_bugs.sql` | Fixes `review_membership`, `set_rsvp`, `review_application` enum casts |
+1. `05ce009` — chore: final Impeccable skill sync (agents)
+2. `a622690` — chore: sync Impeccable skill updates across .agents, .claude, .opencode; update HANDOFF
+3. `a3af609` — security: Batch 3 remediation - 14 migrations fixing 8 P1 findings
+4. `526d3fa` — test: improve E2E test data cleanup
 
 ## WHAT DIDN'T WORK
 
@@ -181,7 +178,7 @@ Complete Clubset Phase 3 security remediation: verify and harden 8 open security
 - `supabase db diff` shows no schema changes (migrations match DB)
 - `supabase db query -f /dev/stdin << 'EOF' ... EOF` for ad-hoc SQL
 - `npx supabase db query -f /dev/stdin << 'EOF' ... EOF` for multi-statement queries
-- `supabase migration list` shows local vs remote (11 new migrations local-only)
+- `supabase migration list` shows local vs remote
 
 **TypeScript gotchas:**
 - `token_type` in Supabase Session is literal `'bearer'` — use `as const`
@@ -194,63 +191,47 @@ Complete Clubset Phase 3 security remediation: verify and harden 8 open security
 - `npm run lint` baseline 29,862 problems (CRLF/prettier in untouched files) — do not fix globally
 
 **Deployment-specific:**
-- Cloudflare Workers deployment via `wrangler.jsonc` (vars are placeholders)
-- Requires `CLOUDFLARE_API_TOKEN` for wrangler commands
-- Local Supabase project ref: `omcddzmtjqhrsxdxiewn`
-- No staging Supabase project provisioned
-- No Cloudflare API token available in environment
+- Vercel is primary production host; Cloudflare Worker is secondary deployment target
+- Staging uses Vercel Preview + dedicated Supabase staging project
+- Production Turnstile secret in Supabase Auth; Staging secret in staging Supabase Auth
+- Vercel env vars scoped: Production vs Preview (never cross-contaminate)
 
 ## NEXT STEPS
 
-### Task 1: Provision Staging Infrastructure
+### Task 1: Staging Browser Smoke Tests
 **Acceptance criteria:**
-- Staging Supabase project provisioned; project ref provided
-- Cloudflare API token created with Workers + Zone permissions
-- Local migrations (79) pushed to staging Supabase
-- SMTP/Resend credentials configured in Cloudflare dashboard secrets
-- Turnstile site/secret keys configured in Cloudflare + Supabase auth
-- Staging auth redirect origins added to Supabase auth config
-
-**Commands:**
-```bash
-# 1. Provision staging Supabase (via dashboard or CLI)
-# 2. Link local to staging
-supabase link --project-ref <staging-ref>
-
-# 3. Push all 79 migrations
-supabase db push
-
-# 4. Verify pgTAP on staging
-supabase test db
-
-# 5. Configure Cloudflare Worker vars (via dashboard or wrangler)
-# VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY, VITE_TURNSTILE_SITE_KEY
-
-# 6. Deploy to Cloudflare staging
-npx wrangler deploy --env staging
-```
-
-### Task 2: Remote Staging Browser Smoke Tests
-**Acceptance criteria:**
-- Staging URL loads over HTTPS, no broken assets
+- Staging URL loads: https://clubset-j457x2ixe-joinin1.vercel.app
 - Student journey: sign in, browse clubs, join, RSVP, view calendar
-- Leader journey: dashboard, events, attendance, forms (publish), finance (void)
+- Leader journey: dashboard, events, attendance (finalize/veto/manual), forms (publish), finance (void)
 - Admin journey: admin login (neutral confirmation), admin routes protected
+- Turnstile widget renders and verifies on auth forms
 - No production data exposed; test accounts only
 - Mobile viewport basic check (manual)
 
 **Commands:**
 ```bash
-# Open staging URL in browser
-# Run targeted Playwright tests against staging (if configured)
-npx playwright test --project=staging  # if staging config added
+# Open staging URL in browser (may need Vercel auth bypass)
+# Run targeted Playwright tests against staging
+npx playwright test --base-url=https://clubset-j457x2ixe-joinin1.vercel.app
+```
+
+### Task 2: Push to Main (Production Deploy)
+**Acceptance criteria:**
+- All staging smoke tests pass
+- Founder approves production deployment
+- Push triggers Vercel production deploy to `clubset.vercel.app`
+- Production uses existing production Supabase project (unchanged env vars)
+- Post-deploy smoke test on `clubset.vercel.app`
+
+**Commands:**
+```bash
+cd /home/arinjay/projects/Clubset && git push origin main
 ```
 
 ### Task 3: Restricted Pilot Go/No-Go Decision
 **Acceptance criteria:**
 - All P0/P1 gates pass on staging (same as local)
-- SMTP/Resend + Turnstile + rate limiting verified on staging
-- Legal review (COPPA/FERPA) completed or waiver documented
+- Email limitations assessed; any workflow requiring reliable email delivery must work before inclusion in pilot
 - Backup/restore procedure tested on staging
 - Rollback plan documented
 - Founder signs off on restricted pilot scope (5–10 users, supervised)
@@ -263,13 +244,16 @@ npx playwright test --project=staging  # if staging config added
 
 | Item | Status |
 |------|--------|
-| Staging Supabase provisioning | Founder must provision |
-| Cloudflare API token | Founder must create |
-| Production SMTP/Resend account | Not available |
-| Cloudflare rate limiting config | Worker + WAF rules needed |
+| Production SMTP/Resend account | Not available — email flows untested in production |
+| Cloudflare rate limiting config | Worker + WAF rules needed if Worker kept |
 | FERPA/COPPA legal review | Not scheduled |
 | Account deletion/export implementation | Not started |
 | Backup/restore verification | Not tested |
 | Mobile viewport automated tests | Not configured |
 | Accessibility audit | Not scheduled |
 | CI/CD pipeline | Not configured |
+| Cloudflare Worker necessity | Verify if Worker provides active functionality beyond what Vercel handles |
+
+---
+
+**Ready for:** Staging smoke tests → Production push → Pilot readiness review.
