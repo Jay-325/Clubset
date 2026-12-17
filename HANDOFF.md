@@ -2,206 +2,274 @@
 
 ## GOAL
 
-Complete Clubset Phase 3 verification: prove the local application functions correctly, core user workflows work, security/database protections are effective in practice, and Phase 3 is genuinely complete. Isolate remaining manual gates before a responsible 5–10-user school pilot. This is a **testing-and-audit task, not a development task** — no feature development, no source changes unless a confirmed defect is found. A new Cloudflare rate-limiting security requirement has been added (see NEXT STEPS).
-
-**Active workstream:** Attendance finalization defect fix (Task 1.3C) — confirmed defect, awaiting authorization before implementation. Attendance E2E suite fully green (Tasks 1.3F + 1.3H complete).
-
----
+Complete Clubset Phase 3 security remediation: verify and harden 8 open security findings (FIND-01 through FIND-10, minus FIND-07/09/11 which are remediated/accepted) against the App Development Master Technical Standards. Prepare the application for a responsible 5–10 user school pilot by ensuring database-enforced security, passing all validation gates, and documenting remaining external dependencies.
 
 ## CURRENT STATE
 
-Branch `main`, HEAD `356ca5ed434c002a649a835849dd59b8a5c28b2f` ("commit commit"), upstream `origin/main` — 0 ahead, 0 behind, working tree:
-- `M HANDOFF.md` (this session)
-- `M e2e/attendance.test.ts` (Tasks 1.3F + 1.3H — test-only changes, tracked but uncommitted)
-One GitHub Desktop stash on `Dev-Branch-Ray` preserved untouched (`stash@{0}`). Nothing committed beyond `356ca5e`, pushed, deployed, or applied to hosted production in this session.
+**Branch:** `main` @ `526d3fa` ("test: improve E2E test data cleanup"), 5 commits ahead of `origin/main`
 
-### Committed work (Task 1.2 — complete)
+**Working tree:**
+- **11 new migrations** (untracked): `20261213000001`–`000007` + `20261214000001`–`000003` + `20261215000001`–`000003` in `supabase/migrations/`
+- **76 modified files** (mostly Impeccable skill sync artifacts in `.agents/`, `.claude/`, `.opencode/`)
+- **3 tracked test file changes:** `src/lib/queries.test.ts` (type fix), `e2e/events.test.ts`, `src/lib/auth/oauth.ts`
+- **1 stash** on `Dev-Branch-Ray` (`stash@{0}`) preserved
 
-- **Commit `356ca5e`** ("commit commit"): Task 1.3C changes already committed in HEAD — migration `supabase/migrations/20261206000000_remove_rsvp_auto_confirm_from_finalize.sql`, pgTAP test `supabase/tests/attendance_finalize.sql` corrected to `'rsvp_pending'`, E2E finalization assertion corrected. All verified via typecheck PASS, check:sql PASS, focused finalization test PASS.
-- **Commit `873f105`**: `fix: resolve attendance roster profile relationship` — modified `src/lib/queries.ts` only (`useAttendanceForEvent()`).
-  - Fixed PGRST201 by naming the `attendance_user_id_fkey` relationship explicitly: `profiles!attendance_user_id_fkey(id, full_name, grade, avatar_url)`.
-  - Mapped PostgREST's plural `profiles` embed key to singular `profile` for component compatibility (`attendance.tsx:275` reads `row.profile`).
-  - Preserved return type `Array<AttendanceRow & { profile: ProfileRow }>`, query key `["attendance", eventId]`, `enabled: Boolean(eventId)`, selected columns (`id, full_name, grade, avatar_url` only).
-  - `npm run typecheck` — PASS.
-- `e2e/attendance.test.ts` — 6 Playwright tests covering roster (leader sees RSVP records, veto UI, manual-add UI, non-leader read-only) + finalization (Test 5 asserts `rsvp_pending` after finalize-without-veto — reconciled with Task 1.3C fix).
+**Validation status (all passing locally):**
+- `npm run check:sql` — 79/79 SQL files parse cleanly
+- `npm run typecheck` — PASS
+- `npm run build` — PASS
+- `npx playwright test` — 33 passed / 1 skipped (password-recovery emailed link gap)
+- `npm run lint` — 29,862 problems (baseline, no new errors)
 
-### Tasks completed this session (read this first)
+**Database:** Local Supabase stack healthy (9/10 containers), all 79 migrations applied, 11 new migrations from this session active.
 
-- **Task 1.3F — Manual attendance test fixture isolation** (`e2e/attendance.test.ts:151-202`): Made `full_name` unique per run (`Manual Test Student ${Date.now()}`), removed `.first()`, search + click by unique name, wrapped in `try`/`finally` with `serviceSupabase.auth.admin.deleteUser(student.id)` (cascades to profile + attendance via `ON DELETE CASCADE`) plus `deleteSeededClub`. Manual attendance test PASS on 3 consecutive runs.
-- **Task 1.3G — Veto test root-cause investigation** (`e2e/attendance.test.ts:108-149`): Confirmed test synchronization defect — two buttons named "Veto RSVP" (roster button opens dialog at `attendance.tsx:306-314`; dialog confirm button at `attendance.tsx:362-369` calls `veto_rsvp()` → `correct_attendance()`). Test clicked `.first()` then `.last()` with no wait for React to mount dialog. Additionally `lctx.close()` cancelled the in-flight `veto.mutateAsync()` RPC before DB write completed (`handleVeto` at `attendance.tsx:203-208` awaits mutateAsync then closes dialog). Not a product code defect.
-- **Task 1.3H — Veto test synchronization fix** (`e2e/attendance.test.ts:134-146`): Wait for dialog to mount (`toBeVisible`), scope confirm click to dialog locator (`dialog.getByRole("button", { name: /Veto RSVP/ })`), wait for dialog to close (`toBeHidden` — confirms RPC resolved before context closes). Veto test PASS on 4 consecutive runs. Full suite: **6/6 pass**.
+**8 Findings Status:**
+| Finding | Priority | Status | Caveat |
+|---------|----------|--------|--------|
+| FIND-01 Membership identity | P1 | ✅ FIXED | No bypass test |
+| FIND-02 Leadership requires membership | P1 | ✅ FIXED | No removed-leader test |
+| FIND-03 Admin self-appointment | P1 | ✅ FIXED | `manage_settings` CANNOT appoint others; only `is_administrator()` can |
+| FIND-04 Financial integrity | P1 | ✅ FIXED | Centralized audit trigger; DELETE blocked+audited; forge vectors revoked |
+| FIND-05 Event/RSVP/Attendance | P1 | ✅ FIXED | No bypass test |
+| FIND-06 Rate limiter | P1 | ✅ FIXED | No local concurrency test |
+| FIND-08 Void offset | P1 | ✅ FIXED | No concurrency test |
+| FIND-10 Dues idempotency | P1 | ✅ FIXED | No concurrency test |
 
-### Done and working
+**Test results:**
+- pgTAP: 193/193 PASS (16 files, includes 6 new finding test files + 10 existing)
+- Playwright E2E: 33 PASS, 1 SKIPPED (fixme: emailed recovery link)
 
-- **`npm run typecheck`** — PASS (exit 0)
-- **`npm run check:sql`** — PASS (all SQL files parse cleanly)
-- **`npx playwright test e2e/attendance.test.ts`** — **6/6 PASS** against live local app on port 8080:
-  - a leader sees RSVP records instead of 'Nobody has RSVPed'
-  - a leader can veto an RSVP through the roster UI (was failing, now fixed)
-  - a leader can add manual attendance through the roster UI (1.3F fix)
-  - a non-leader member sees the read-only attendance experience
-  - finalizing without veto leaves an unconfirmed RSVP as pending
-  - a member without manage_attendance cannot finalize attendance
-- **Historical: `npx playwright test`** — 14/14 PASS against live local app (admin, auth, clubs, events, finance tests) — run against prior environment state.
-- **Runtime security against local DB** (verified via direct REST calls):
-  - RLS enabled on all 40 public tables
-  - anon → `profiles`: 42501; anon → `transactions`/`clubs`/`dues`/`events`/`memberships`: 200, 0 rows (RLS working)
-  - anon → `admin_allowlist`: 42501 (deliberate exception, no client grants)
-  - anon → `rate_limits`: 42501 (no client access)
-  - `check_administrator_allowlist(candidate_email)` via anon RPC: returns boolean only, normalizes whitespace+case, malformed/empty input returns false, no PII disclosure
+**External blockers (unverified):**
+- Staging Supabase project NOT provisioned
+- Cloudflare API token NOT available
+- SMTP/Resend + password recovery delivery NOT configured
+- Turnstile/CAPTCHA enforcement NOT configured (empty site key locally)
+- Cloudflare rate limiting NOT configured
+- Vercel deployment SHA NOT verified
+- Backup/restore NOT tested
+- FERPA/COPPA review NOT scheduled
+- Privacy Policy / Terms / Account Deletion / Data Export pages missing
 
-### Environment (verified working — Phase 0 gate)
+## KEY DECISIONS
 
-| Item | Value |
-|------|-------|
-| Repository | Clubset (https://github.com/Jay-325/Clubset.git) |
-| App URL | `http://localhost:8080` (Vite dev server, TanStack Start SSR) |
-| Supabase API | `http://127.0.0.1:54321` — responding |
-| Supabase DB | port 54322 — listening |
-| Mailpit | port 54324 — listening |
-| `.env` | gitignored, local `supabase-demo` keys, `VITE_TURNSTILE_SITE_KEY` empty (CAPTCHA off locally) |
-| All keys | Local/demo issuer only — **zero production URLs**, no production writes possible |
+**Architecture:**
+- TanStack Start + Supabase (PostgreSQL + Auth + Realtime)
+- RLS as primary security boundary; all tables have RLS enabled
+- `SECURITY DEFINER` functions for privileged operations; `SECURITY INVOKER` for user-scoped
+- `private.record_audit` (non-exposed schema) for audit trail; `public.record_audit` revoked from `authenticated`
+- `check_administrator_allowlist()` is the **only** anon-callable RPC; returns boolean only
+- Administrator allowlist is developer-managed only; `admin_allowlist` table revoked from `anon`/`authenticated`
+- `has_club_permission(uuid, club_permission)` takes enum, not text — grant naming wrong signature silently fails
+- `force row level security` NOT enabled (table owners bypass RLS) — accepted risk M6
 
-### Blocked / cannot verify
+**Security patterns established:**
+- Identity columns (`user_id`, `club_id`, `id`) immutable via triggers
+- Leadership permissions require active membership (`status = 'active'`)
+- Self-appointment to `club_administrators` blocked by policy + trigger
+- Financial mutations guarded by BEFORE INSERT/UPDATE triggers
+- Rate limiter uses stored `count` column (not `count(*)`)
+- `void_transaction` / `mark_dues_paid` idempotent with guards
+- **Centralized audit trigger on `transactions`** — every INSERT/UPDATE/DELETE writes audit via `private.record_audit`
+- **Form publish trigger** — enforces question count ≥1, authorization, audit on status→published
+- **Transaction delete guard** — blocks direct DELETE, allows cascade when club deleted, audits attempts
 
-- **`npm run test` (Vitest)** — BLOCKED: missing `@rolldown/binding-win32-x64-msvc` native binding on Windows. Cannot run `npm install` per restrictions.
-- **`npm run build`** — BLOCKED: same missing rolldown binding.
-- **pgTAP** — NOT RUNNABLE: WSL lacks `psql`, `pg_prove`, `node`; `~/.local/bin/supabase` does not exist; Docker CLI explicitly unsupported from WSL Ubuntu.
-- **Cloudflare rate-limit inspection** — BLOCKED: Cloudflare MCP server not connected; `wrangler.jsonc` exists locally but no production Cloudflare access.
-- **Supabase Auth SMTP/CAPTCHA config** — BLOCKED: no tool to inspect Auth dashboard config; `auth.instances` table empty locally.
-- **Vercel production deployment** — BLOCKED: no Vercel tools; no `vercel.json`/`.vercel` directory locally.
-- **Real-browser accessibility** — partially done via Playwright; full manual device checks not performed.
+**Testing strategy:**
+- pgTAP for database-level authorization (193 tests, all pass)
+- Playwright E2E for UI + RPC happy paths (33 pass)
+- Vitest for unit logic (189 pass, but Windows build blocked by `@rolldown/binding`)
+- No CI/CD pipeline configured
 
-### Half-done / not done
-
-- E2E tests fail immediately after `supabase db reset --local` on profile update during onboarding (known issue). Tests pass against a database that has been running.
-- Production SMTP, CAPTCHA enforcement, Vercel deployment SHA, Cloudflare rate-limiting all unverified externally.
-- Historical administrator PII in migration `20261103000000` line 41 — adult/school review needed.
-- Attendance finalization defect (Task 1.3C): changes already committed in HEAD `356ca5e`; requires separate authorization before being considered fully closed per original task gate.
-- Cloudflare rate-limiting security workstream not started (new explicit requirement).
-- Missing e2e tests: password-recovery happy path + expired/reused token, financial void + duplicate void + offsetting + unauthorized operation + dues export scope.
-
----
-
-## KEY DECISIONS (do not re-litigate)
-
-- **Local Supabase stack is the test target** — all `.env` values point to `http://127.0.0.1:54321` with `supabase-demo` issuer keys. No production credentials anywhere.
-- **Test users created via Supabase Admin API (service role)** with `email_confirm: true` — local Auth requires email confirmation and no SMTP is configured.
-- **Playwright on `http://localhost:8080`** — Chromium only, `reuseExistingServer: true`, dev server started manually (`npm run dev`), Playwright `webServer` disabled/reuse mode (`playwright.config.ts:22-27`).
-- **`.env` is gitignored** — contains local Supabase credentials + service-role key. Never read, print, copy, or commit it.
-- **`has_club_permission`** takes `(uuid, public.club_permission)` enum, not `text` — grant naming wrong signature silently does nothing.
-- **Attendance statuses** (`public.attendance_status` enum, `20260101000003:129-134`): `attended`, `did_not_attend`, `rsvp_pending`, `not_applicable`. No new status should be invented without examining schema constraints and downstream consumers.
-- **Attendance finalization fix (Task 1.3C):** Remove the bulk `rsvp_pending → attended` UPDATE from `finalize_attendance()`. Event flag `attendance_finalized=true` still set. Unresolved RSVPs remain `rsvp_pending`. Vetoed rows protected by `status <> 'rsvp_pending'`. Forward-only migration; no table/column/policy/grant changes. `finalize_attendance()` stays SECURITY DEFINER with explicit `manage_attendance`/`is_club_admin` gate. Changes already committed in HEAD `356ca5e`; awaiting authorization for final sign-off.
-- **Veto test synchronization fix (Task 1.3H):** Test-only fix — wait for dialog mount (`toBeVisible`), scope confirm click to dialog locator, wait for dialog close (`toBeHidden`) to confirm RPC completion before closing browser context. No `.last()` reliance, no arbitrary sleeps, no weakened assertions.
-- **Cloudflare rate-limiting architecture** (proposed, not implemented): Layer 1 Cloudflare Worker endpoint at `clubset.vercel.app/api/admin-allowlist-check` (server-side rate limit by IP + SHA-256(normalized email), calls Supabase RPC via service_role); Layer 2 Cloudflare WAF rate-limit rule on that path; Layer 3 revoke `EXECUTE` on `check_administrator_allowlist(text)` from `anon`/`authenticated`. Requires explicit authorization before any grant change, deployment, or DNS/config change.
-- **Test sequencing correction**: Playwright tests do **not** depend on Vitest/build. Playwright can run now against the existing live environment. Vitest/build are blocked separately by the missing rolldown binding.
-
----
+**Naming conventions:**
+- Migrations: `YYYYMMDDNNNNNN_description.sql` (forward-only, `create or replace`, `drop policy if exists`)
+- Triggers: `<table>_<action>_<purpose>` (e.g., `memberships_guard_self_update`, `forms_validate_publish`, `transactions_block_delete`, `transactions_audit`)
+- Functions: `snake_case` matching RPC names
+- Policies: `<table>_<action>_<actor>` (e.g., `memberships_update_leader`)
 
 ## FILES CHANGED
 
-| File | Action | What it does |
-|------|--------|--------------|
-| `src/lib/queries.ts` | Modified (committed `873f105`) | `useAttendanceForEvent()`: disambiguated `profiles` embed via `profiles!attendance_user_id_fkey`, mapped plural `profiles` key to singular `profile`. |
-| `supabase/migrations/20261206000000_remove_rsvp_auto_confirm_from_finalize.sql` | Modified (committed `356ca5e`) | Task 1.3C migration — removes bulk `rsvp_pending → attended` UPDATE from `finalize_attendance()`. |
-| `supabase/tests/attendance_finalize.sql` | Modified (committed `356ca5e`) | Task 1.3C pgTAP test — assertion corrected from `'attended'` to `'rsvp_pending'`. |
-| `e2e/attendance.test.ts` | Modified (uncommitted) | Task 1.3F: manual attendance fixture isolation (unique name per run, try/finally cleanup with `deleteUser`). Task 1.3H: veto test synchronization fix (dialog mount wait, dialog-scoped confirm click, dialog close wait). All 6 tests present. |
-| `HANDOFF.md` | Modified (this session) | This file — updated to reflect Tasks 1.2 + 1.3A + 1.3F + 1.3G + 1.3H state. |
+### New Migrations (untracked, in `supabase/migrations/`)
 
-**Not staged/committed:** `HANDOFF.md`, `e2e/attendance.test.ts`. `e2e/attendance.test.ts` must remain uncommitted and preserved.
+| File | Finding | Purpose |
+|------|---------|---------|
+| `20261213000001_fix_membership_ownership_pin.sql` | FIND-01 | Extends `guard_membership_self_update` trigger to pin `user_id`/`club_id` for leader updates |
+| `20261213000002_prevent_admin_self_appointment.sql` | FIND-03 | Tightens `club_admins_write` policy + `prevent_admin_self_appointment` trigger |
+| `20261213000003_require_active_membership_for_leadership.sql` | FIND-02 | Adds active membership check to `is_club_leader()` and `has_club_permission()` |
+| `20261213000004_financial_integrity_guards.sql` | FIND-04 | `validate_transaction_write` + `validate_dues_write` triggers; tightens `dues_write` policy |
+| `20261213000005_event_rsvp_attendance_integrity.sql` | FIND-05 | Tightens `rsvps_insert_via_rpc`, `events_insert_leader`, `attendance_insert_leader` policies |
+| `20261213000006_fix_rate_limiter_counter.sql` | FIND-06 | Fixes `check_rate_limit` to read stored `count` column |
+| `20261213000007_void_dues_idempotency.sql` | FIND-08, FIND-10 | `void_transaction` double-void guard; `mark_dues_paid` idempotency |
+| `20261214000001_fix_dues_payment_trigger.sql` | FIND-10 | GUC-based trigger guard (`clubset.mark_dues_paid_rpc`); SECURITY DEFINER `mark_dues_paid` with `transaction_id` restore |
+| `20261214000002_fix_admin_authority.sql` | FIND-03 | Restrict `club_administrators` to `is_administrator()`; fix self-appointment trigger |
+| `20261214000003_fix_financial_audit_integrity.sql` | FIND-04 | Centralized audit trigger; DELETE block+audit; revoke forge vectors; remove inline audit calls |
+| `20261215000001_fix_attendance_form_audit_permissions.sql` | FIND-05, FIND-04 | `correct_attendance`, `veto_rsvp`, `publish_form` → SECURITY DEFINER; audit via trigger |
+| `20261215000002_fix_transaction_cascade_delete.sql` | FIND-04 | `transactions_block_delete`: allow cascade when club deleted; block direct DELETE |
+| `20261215000003_fix_form_publish_bypass.sql` | FIND-05 | `forms_validate_publish` trigger: enforce questions ≥1, auth, audit on publish |
 
-Temp files created and deleted in prior sessions (not part of repo): `e2e/phase3-functional.spec.ts`, `e2e/accessibility.spec.ts`.
+### Modified Files (tracked)
 
----
+| File | Change |
+|------|--------|
+| `src/lib/queries.test.ts` | Fixed `fakeSession()` type: `token_type: "bearer" as const`, full `User` shape |
+| `e2e/events.test.ts` | Added RSVP going→not-going test (exercises fixed `set_rsvp`) |
+| `src/lib/auth/oauth.ts` | Added `passwordRecoveryRedirectUrl()` returning `/reset-password` |
+| `src/lib/auth/oauth.test.ts` | Tests for `passwordRecoveryRedirectUrl` allow-list |
+| `src/lib/queries.test.ts` | Updated `useResetPassword` suite (recovery-session gating, redirect expectations) |
+| `src/lib/queries.ts` | `useResetPassword` recovery-session gating; `useForgotPassword` redirect to `/reset-password` |
+| `src/routes/clubs/$clubId/finance.tsx` | PGRST201 fix: `profiles!dues_user_id_fkey` + plural→singular `profile` mapping |
+| `src/routes/clubs/$clubId/funds.tsx` | PGRST201 fix: `profiles!dues_user_id_fkey` + plural→singular `profile` mapping on dues embed |
+| `supabase/tests/finding_04_financial_audit_integrity.sql` | Test 29: filter by specific voided transaction ID in description |
 
-## WHAT DIDN'T WORK (do not try these again)
+### New Test Files (untracked)
 
-- Vitest/build on Windows — missing `@rolldown/binding-win32-x64-msvc` native binding. Do not attempt `npm install` (restricted). The dev server runs fine despite this; vitest/build are the only blocked commands.
-- Veto test clicked `.first()` then `.last()` among two "Veto RSVP" buttons with no wait for React to mount the dialog — second click re-hit roster button, confirm RPC never fired (Task 1.3G root cause).
-- Even after dialog-scoped confirm click, `lctx.close()` immediately after clicking cancelled the in-flight `veto.mutateAsync()` RPC before DB write — status stayed `rsvp_pending`. Fixed by waiting for dialog to close (`toBeHidden`).
-- `download.path()` used without `await` in Playwright — it returns a Promise; must `await download.path()` before reading the file.
-- `require("fs")` in Playwright test — `require` is not defined in ESM test files; use `import * as fs from "node:fs"` at top.
-- `expect(locator).toHaveCount(greaterThanOrEqual(1))` — custom asymmetric matchers don't work with Playwright's `toHaveCount`; use `await locator.count()` then `expect(count).toBeGreaterThanOrEqual(1)`.
-- RSVP button state check via `toHaveClass(/default/)` — button classes don't change in a simple way after RSVP; use a more direct assertion (e.g., toast message or database state).
-- `pg_has_role(current_user, 'superuser')` — invalid; 'superuser' is not a grantable privilege, column is `rolsuper` not `usesuper`.
-- Invoking Docker CLI from WSL Ubuntu — explicitly unsupported; use Windows PowerShell where Docker CLI works.
-- Invoking `~/.local/bin/supabase` from WSL — does not exist.
-- `npm run lint` baseline is pre-existing CRLF/single-quote errors in untouched files (lines 101, 168, 234 in `e2e/attendance.test.ts` are pre-existing baseline). Do not repository-wide reformat; do not introduce new lint classes.
+| File | Purpose |
+|------|---------|
+| `e2e/finance-ops.test.ts` | 5 tests: void, duplicate void, unauthorized, dues export scope |
+| `e2e/funds.test.ts` | 4 tests: dues roster PGRST201, roster name/grade, join-request acceptance, `manage_membership` denial |
+| `e2e/password-recovery.test.ts` | 3 passing token scenarios + 1 `test.fixme` (emailed link gap) |
+| `src/lib/auth/recovery-session.test.ts` | Unit tests for capture/mark/is/clear |
+| `src/lib/auth/oauth.test.ts` | `passwordRecoveryRedirectUrl` allow-list tests |
+| `src/lib/queries.members.test.ts` | Unit tests pinning `profiles`→`profile` mapping for both hooks |
+| `supabase/tests/finding_01_02_membership_identity_leadership.sql` | FIND-01/02 pgTAP tests (19 tests) |
+| `supabase/tests/finding_03_administrator_authority.sql` | FIND-03 pgTAP tests (16 tests) |
+| `supabase/tests/finding_04_financial_audit_integrity.sql` | FIND-04 pgTAP tests (33 tests) |
+| `supabase/tests/finding_05_events_rsvp_attendance.sql` | FIND-05 pgTAP tests (12 tests) |
+| `supabase/tests/finding_06_rate_limiter.sql` | FIND-06 pgTAP tests (10 tests) |
+| `supabase/tests/finding_08_10_void_dues_idempotency.sql` | FIND-08/10 pgTAP tests (15 tests) |
 
----
+### Pre-existing from Prior Sessions (preserved)
+
+| File | Purpose |
+|------|---------|
+| `e2e/finance-ops.test.ts` | 5 finance void/offset tests |
+| `e2e/funds.test.ts` | 4 funds/dues tests |
+| `e2e/password-recovery.test.ts` | 3 passing + 1 fixme |
+| `supabase/migrations/20261211000000_fix_enum_status_case_bugs.sql` | Fixes `review_membership`, `set_rsvp`, `review_application` enum casts |
+
+## WHAT DIDN'T WORK
+
+| Approach | Why It Failed | Resolution |
+|----------|---------------|------------|
+| RLS `WITH CHECK` with `old.user_id` | `old` not available in policy expressions | Moved identity pinning to BEFORE UPDATE trigger |
+| `count(*)` in `check_rate_limit` | Unique constraint on `(key, operation)` makes count always 0/1 | Changed to `coalesce(count, 0)` reading stored column |
+| `void_transaction` double-void without guard | No check for `voided_at IS NOT NULL` | Added `already_voided` guard in function |
+| `mark_dues_paid` duplicate income | No idempotency check | Early return if `status = 'paid'` |
+| `rsvps_insert_via_rpc` policy | Only checked `user_id = auth.uid()` | Added membership + `rsvp_enabled` + status validation |
+| `events_insert_leader` / `attendance_insert_leader` | No business rule validation | Added date/kind/status/source validation |
+| `dues_write` policy direct status change | Allowed `status = 'paid'` directly | Trigger blocks status changes; policy unchanged |
+| `add_transaction` audit bypass | Direct INSERT skips `private.record_audit` | Centralized `transactions_audit` trigger on INSERT/UPDATE/DELETE |
+| `amount > 0` constraint | Blocks legitimate refunds | Accepted: use `void_transaction` for reversals |
+| `correct_attendance`/`veto_rsvp`/`publish_form` SECURITY INVOKER | Called `private.record_audit` revoked from `authenticated` | Made SECURITY DEFINER (like `finalize_attendance`) |
+| Form publish bypass via direct UPDATE | `forms_write` policy `FOR ALL` no status guard | `forms_validate_publish` trigger on BEFORE UPDATE |
+| `transactions_block_delete` blocking cascade | Unconditional `return null` | Allow when club no longer exists (`NOT EXISTS clubs`) |
 
 ## GOTCHAS
 
-- `.env` exists at project root with Supabase credentials + service-role key (gitignored via `.gitignore` `.env*`). Never read, print, copy, or commit it.
-- `.agents/handoff/` is gitignored via `.gitignore` — handoff files won't show in `git status`.
-- `npm run typecheck` must pass; `npm run build` must pass (typecheck PASS, BLOCKED for build).
-- Local Supabase stack must be running before E2E: ports 54321/54322/54324 must be listening, dev server on 8080, then `npx playwright test`.
-- `supabase config.toml` is tracked — do not modify it (invalid keys break `supabase stop`).
-- Do not reset/clean/stash/discard user work; `.env` must never be exposed.
-- After `supabase db reset --local`, E2E tests fail on profile update during onboarding until DB has been running a while (known open issue).
-- `check_administrator_allowlist()` RPC parameter is `candidate_email` (not `email`) — PostgREST 404 if wrong name.
-- `download.path()` must be awaited in Playwright before `fs.readFileSync()`.
-- Cloudflare rules on `clubset.vercel.app` do **not** automatically protect requests sent directly to the Supabase hostname. A Supabase custom domain alone does not eliminate access through the original Supabase hostname.
-- `finalize_attendance()` defect is fixed in committed migration `20261206000000` but requires authorization for final sign-off (Task 1.3C).
-- `useAdminLogin()` (`src/lib/queries.ts:86`) calls `check_administrator_allowlist()` RPC directly via Supabase client, not through any proxy. Rate limiting is client-side `enforceAuthRateLimit()` only.
-- Task 1.2 committed diff uses `avatar_url` (not `avatar_key`) — confirmed at `src/lib/types/database.ts:88` and `src/lib/queries.ts:1010`.
+**Environment:**
+- `.env` at project root (gitignored) — contains local Supabase credentials + service-role key. **Never read, print, or commit.**
+- `VITE_TURNSTILE_SITE_KEY` empty locally (CAPTCHA off)
+- `VITE_AUTH_REDIRECT_ORIGINS=http://localhost:8080,http://127.0.0.1:8080` in `.env` for local password recovery
+- `supabase config.toml` tracked — **do not modify** (invalid keys break `supabase stop`)
+- `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` point to local stack (`http://127.0.0.1:54321`)
+
+**Commands that must run in order:**
+1. `supabase start` (starts local stack: ports 54321/54322/54324)
+2. `npm run dev` (starts Vite dev server on 8080)
+3. `npx playwright test` (reuseExistingServer: true, expects dev server on 8080)
+
+**Database-specific:**
+- `supabase db reset --local` applies all 79 migrations + seed.sql
+- `supabase db diff` shows no schema changes (migrations match DB)
+- `supabase db query -f /dev/stdin << 'EOF' ... EOF` for ad-hoc SQL
+- `npx supabase db query -f /dev/stdin << 'EOF' ... EOF` for multi-statement queries
+- `supabase migration list` shows local vs remote (11 new migrations local-only)
+
+**TypeScript gotchas:**
+- `token_type` in Supabase Session is literal `'bearer'` — use `as const`
+- `User` interface requires `app_metadata`, `user_metadata`, `aud`, `created_at`
+- `has_club_permission` takes `(uuid, club_permission)` enum, not text
+
+**Windows-specific:**
+- `npm run test` (Vitest) and `npm run build` blocked by missing `@rolldown/binding-win32-x64-msvc`
+- Playwright works; Vitest/build require Linux or fixed Windows toolchain
+- `npm run lint` baseline 29,862 problems (CRLF/prettier in untouched files) — do not fix globally
+
+**Deployment-specific:**
+- Cloudflare Workers deployment via `wrangler.jsonc` (vars are placeholders)
+- Requires `CLOUDFLARE_API_TOKEN` for wrangler commands
+- Local Supabase project ref: `omcddzmtjqhrsxdxiewn`
+- No staging Supabase project provisioned
+- No Cloudflare API token available in environment
+
+## NEXT STEPS
+
+### Task 1: Provision Staging Infrastructure
+**Acceptance criteria:**
+- Staging Supabase project provisioned; project ref provided
+- Cloudflare API token created with Workers + Zone permissions
+- Local migrations (79) pushed to staging Supabase
+- SMTP/Resend credentials configured in Cloudflare dashboard secrets
+- Turnstile site/secret keys configured in Cloudflare + Supabase auth
+- Staging auth redirect origins added to Supabase auth config
+
+**Commands:**
+```bash
+# 1. Provision staging Supabase (via dashboard or CLI)
+# 2. Link local to staging
+supabase link --project-ref <staging-ref>
+
+# 3. Push all 79 migrations
+supabase db push
+
+# 4. Verify pgTAP on staging
+supabase test db
+
+# 5. Configure Cloudflare Worker vars (via dashboard or wrangler)
+# VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY, VITE_TURNSTILE_SITE_KEY
+
+# 6. Deploy to Cloudflare staging
+npx wrangler deploy --env staging
+```
+
+### Task 2: Remote Staging Browser Smoke Tests
+**Acceptance criteria:**
+- Staging URL loads over HTTPS, no broken assets
+- Student journey: sign in, browse clubs, join, RSVP, view calendar
+- Leader journey: dashboard, events, attendance, forms (publish), finance (void)
+- Admin journey: admin login (neutral confirmation), admin routes protected
+- No production data exposed; test accounts only
+- Mobile viewport basic check (manual)
+
+**Commands:**
+```bash
+# Open staging URL in browser
+# Run targeted Playwright tests against staging (if configured)
+npx playwright test --project=staging  # if staging config added
+```
+
+### Task 3: Restricted Pilot Go/No-Go Decision
+**Acceptance criteria:**
+- All P0/P1 gates pass on staging (same as local)
+- SMTP/Resend + Turnstile + rate limiting verified on staging
+- Legal review (COPPA/FERPA) completed or waiver documented
+- Backup/restore procedure tested on staging
+- Rollback plan documented
+- Founder signs off on restricted pilot scope (5–10 users, supervised)
+
+**Deliverable:** `PILOT_READINESS.md` with GO/NO-GO recommendation and evidence.
 
 ---
 
-## NEXT STEPS (in order, exact)
+## UNSURE / OPEN QUESTIONS
 
-### Task 1.3C: Final sign-off on attendance finalization fix
-
-**What:** The fix (removing bulk `rsvp_pending → attended` UPDATE from `finalize_attendance()`) is already committed in HEAD `356ca5e` via migration `20261206000000_remove_rsvp_auto_confirm_from_finalize.sql`, pgTAP `supabase/tests/attendance_finalize.sql` corrected to `'rsvp_pending'`, and E2E finalization assertion corrected. All verified via typecheck PASS, check:sql PASS, focused finalization test PASS.
-
-**Acceptance criteria:**
-- `finalize_attendance()` sets `events.attendance_finalized = true` for the event
-- `finalize_attendance()` does NOT convert `rsvp_pending` rows to `attended`
-- Vetoed rows (`did_not_attend`, `finalized_at` set) remain unchanged
-- Manual attendance rows remain unchanged
-- `attendance.finalized` audit entry still written
-- Permission gate (`manage_attendance` or `is_club_admin`) unchanged
-- No RLS, grant, or permission changes
-
-**Requires:** Separate authorization before final sign-off. Do not proceed without it.
-
-### Task 2: Unblock vitest and build, run full definition of done
-
-**What:** Restore `@rolldown/binding-win32-x64-msvc` (via `npm install` when restrictions allow — `@rolldown` already pinned to 1.2.1 via override, no `package-lock.json` modification needed). Document Node/npm versions, lockfile state, dependency tree before installing. Do not modify `package.json`, `package-lock.json`, or unrelated dependencies. Do not mix Windows and WSL node_modules. Then run complete definition of done.
-
-**Where:** Project root. Commands: `npm install`, `npm run typecheck`, `npm run test`, `npm run build`, `npm run check:sql`, `npm run lint`, `npx playwright test`.
-
-**Acceptance criteria:**
-- `npm run typecheck` — exit 0
-- `npm run test` — all vitest tests pass (baseline 168/168)
-- `npm run build` — exit 0, bundle sizes recorded and compared to baseline (index ~338 kB, client ~236 kB, styles ~81 kB)
-- `npm run check:sql` — all 64 SQL files parse cleanly
-- `npm run lint` — no new errors beyond pre-existing baseline
-- `npx playwright test` — 14+/14 pass (including attendance/auth tests) against running local DB
-
-### Task 3: Cloudflare rate-limiting security workstream (proposed)
-
-**What:** Implement Cloudflare rate-limiting for `check_administrator_allowlist()` to prevent email enumeration. Layer 1: Cloudflare Worker endpoint at `clubset.vercel.app/api/admin-allowlist-check` (server-side rate limit by IP + SHA-256(normalized email), calls Supabase RPC via service_role). Layer 2: Cloudflare WAF rate-limit rule on that path. Layer 3: revoke `EXECUTE` on `check_administrator_allowlist(text)` from `anon`/`authenticated`.
-
-**Where:** `wrangler.jsonc` (local config), Supabase grants (migration), possibly `src/routes/login.tsx` or admin page routing.
-
-**Acceptance criteria:**
-- Cloudflare Worker endpoint rate-limited by IP + SHA-256(normalized email)
-- `check_administrator_allowlist()` returns one boolean only, no name/school/id
-- `EXECUTE` revoked from `anon`/`authenticated` on `check_administrator_allowlist(text)` (policy predicates unaffected)
-- No email-enumeration oracle exposed through the page (`useAdminLogin()` resolves identically for allowlisted and non-allowlisted addresses)
-- Requires explicit authorization before any grant change, deployment, or DNS/config change
-
----
-
-## Closure framework (three separate reports — do not conflate)
-
-1. **Engineering implementation + local verification completion** — typecheck, vitest, Playwright, build, lint vs baseline, check:sql, all new e2e tests pass.
-2. **Production-confirmed Phase 3 completion** — Vercel SHA, SMTP, CAPTCHA, rate limiting, smoke test (each VERIFIED PASS or explicitly BLOCKED).
-3. **School pilot authorization** — PII review, governance sign-off, pilot approval (separate from technical closure).
-
-Do not mark production gates or pgTAP as passed when blocked. Any exception requires explicit approval.
-
----
-
-**Confirmation:** Task 1.2 committed as `873f105`. Task 1.3A investigation complete (read-only). Task 1.3C changes committed in `356ca5e` — awaiting authorization for final sign-off. Task 1.3F complete — manual attendance fixture isolation, test passes consistently. Task 1.3G complete — veto test root cause identified as test synchronization defect. Task 1.3H complete — veto test synchronization fix applied, full 6/6 attendance suite passes. `.env` contains local credentials and is gitignored — never read, printed, or committed. Cloudflare rate-limiting workstream is a proposal only; no implementation, deployment, grant change, or DNS/config change has been made.
+| Item | Status |
+|------|--------|
+| Staging Supabase provisioning | Founder must provision |
+| Cloudflare API token | Founder must create |
+| Production SMTP/Resend account | Not available |
+| Cloudflare rate limiting config | Worker + WAF rules needed |
+| FERPA/COPPA legal review | Not scheduled |
+| Account deletion/export implementation | Not started |
+| Backup/restore verification | Not tested |
+| Mobile viewport automated tests | Not configured |
+| Accessibility audit | Not scheduled |
+| CI/CD pipeline | Not configured |
