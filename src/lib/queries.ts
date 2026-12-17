@@ -15,7 +15,18 @@ import {
   BREACHED_PASSWORD_MESSAGE,
   PASSWORD_CHECK_UNAVAILABLE_MESSAGE,
 } from "@/lib/security/passwords";
-import { emailRedirectUrl, OAUTH_PROVIDER, oauthRedirectUrl } from "@/lib/auth/oauth";
+import {
+  emailRedirectUrl,
+  OAUTH_PROVIDER,
+  oauthRedirectUrl,
+  passwordRecoveryRedirectUrl,
+} from "@/lib/auth/oauth";
+import {
+  clearRecoverySession,
+  isRecoverySession,
+  markRecoverySession,
+  RECOVERY_LINK_INVALID_MESSAGE,
+} from "@/lib/auth/recovery-session";
 import {
   enforceAuthRateLimit,
   RATE_LIMITED_MESSAGE,
@@ -390,7 +401,7 @@ export function useForgotPassword() {
       }
 
       const { error } = await supabase.auth.resetPasswordForEmail(normalized, {
-        redirectTo: emailRedirectUrl(),
+        redirectTo: passwordRecoveryRedirectUrl(),
         ...(input.captchaToken ? { captchaToken: input.captchaToken } : {}),
       });
       if (error) throw error;
@@ -401,26 +412,52 @@ export function useForgotPassword() {
 /**
  * Complete a password reset from a recovery link.
  *
- * Verifies the recovery OTP from the emailed link, breach-checks the new
- * password, then updates the user's password through the authenticated
- * recovery session. Never treats an email address or URL parameter alone as
- * proof of authorization -- only the verified OTP authorizes the change.
+ * Two link shapes reach this hook:
+ *
+ *   * `token_hash` -- the admin-generated link. Verifying the OTP is the
+ *     server-side proof: GoTrue checks the token's expiry and its single use.
+ *   * no token -- the emailed link. GoTrue has already exchanged its `token=`
+ *     for a recovery session, so the browser already holds that session and
+ *     there is nothing left to verify.
+ *
+ * Either way the password may only be changed from a session a recovery link
+ * created. "A session exists" is not proof: an ordinary signed-in session must
+ * not be able to change the password from the public reset page. Never treats
+ * an email address or URL parameter alone as proof of authorization.
  */
 export function useResetPassword() {
   return useMutation({
-    mutationFn: async (input: { token_hash: string; password: string }): Promise<void> => {
+    mutationFn: async (input: { token_hash?: string; password: string }): Promise<void> => {
       const supabase = getSupabaseClient();
 
-      const { error: otpError } = await supabase.auth.verifyOtp({
-        token_hash: input.token_hash,
-        type: "recovery",
-      });
-      if (otpError) throw otpError;
+      if (input.token_hash) {
+        const { data, error: otpError } = await supabase.auth.verifyOtp({
+          token_hash: input.token_hash,
+          type: "recovery",
+        });
+        if (otpError) throw otpError;
+        if (!data?.session) {
+          throw new Error(RECOVERY_LINK_INVALID_MESSAGE);
+        }
+        markRecoverySession(data.session);
+      }
+
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) throw sessionError;
+      if (!isRecoverySession(sessionData.session)) {
+        throw new Error(RECOVERY_LINK_INVALID_MESSAGE);
+      }
 
       await assertPasswordNotBreached(input.password);
 
       const { error } = await supabase.auth.updateUser({ password: input.password });
       if (error) throw error;
+
+      // Clear the in-memory recovery marker so the same page instance cannot be
+      // used to change the password a second time. The session itself stays
+      // alive -- the user is signed in with their new password, which is the
+      // standard post-reset behaviour.
+      clearRecoverySession();
     },
   });
 }
@@ -726,11 +763,13 @@ export function useJoinRequests(clubId: string) {
         .eq("club_id", clubId)
         .eq("status", "pending");
       if (error) throw error;
-      // The Relationships map is empty in our generated types, so PostgREST
-      // cannot infer the nested `profiles(...)` join shape. The cast is the
-      // one place we assert a join's shape by hand; the RLS policies still
-      // decide which rows actually come back.
-      return (data ?? []) as unknown as Array<MembershipRow & { profile: ProfileRow }>;
+      // PostgREST embeds the related profile under the plural key "profiles";
+      // the page reads "profile" (singular). Map it so the type and the runtime
+      // shape agree and the applicant's name is not lost.
+      return (data ?? []).map((row) => ({
+        ...row,
+        profile: (row as Record<string, unknown>)["profiles"] ?? null,
+      })) as unknown as Array<MembershipRow & { profile: ProfileRow }>;
     },
     enabled: Boolean(clubId),
   });
@@ -748,7 +787,11 @@ export function useClubMembers(clubId: string) {
         .eq("status", "active")
         .order("joined_at", { ascending: true });
       if (error) throw error;
-      return (data ?? []) as unknown as Array<MembershipRow & { profile: ProfileRow }>;
+      // Same mapping as useJoinRequests: "profiles" (PostgREST) -> "profile".
+      return (data ?? []).map((row) => ({
+        ...row,
+        profile: (row as Record<string, unknown>)["profiles"] ?? null,
+      })) as unknown as Array<MembershipRow & { profile: ProfileRow }>;
     },
     enabled: Boolean(clubId),
   });

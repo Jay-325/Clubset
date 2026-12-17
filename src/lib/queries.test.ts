@@ -25,10 +25,16 @@ const mockSignInWithPassword = vi.hoisted(() => vi.fn().mockResolvedValue({ erro
 const mockSignInWithOtp = vi.hoisted(() => vi.fn().mockResolvedValue({ error: null }));
 const mockResetPasswordForEmail = vi.hoisted(() => vi.fn().mockResolvedValue({ error: null }));
 const mockVerifyOtp = vi.hoisted(() => vi.fn().mockResolvedValue({ data: null, error: null }));
+const mockGetSession = vi.hoisted(() =>
+  vi.fn().mockResolvedValue({ data: { session: null }, error: null }),
+);
 const mockRpc = vi.hoisted(() => vi.fn());
 const mockEnforceAuthRateLimit = vi.hoisted(() => vi.fn().mockResolvedValue({ allowed: true }));
 const mockOAuthRedirectUrl = vi.hoisted(() => vi.fn(() => "http://localhost/login"));
 const mockEmailRedirectUrl = vi.hoisted(() => vi.fn(() => "https://clubset.vercel.app/login"));
+const mockPasswordRecoveryRedirectUrl = vi.hoisted(() =>
+  vi.fn(() => "https://clubset.vercel.app/reset-password"),
+);
 
 vi.mock("@/lib/security/passwords", () => ({
   assertPasswordNotBreached: mockAssertPasswordNotBreached,
@@ -47,6 +53,7 @@ vi.mock("@/lib/auth/oauth", () => ({
   OAUTH_PROVIDER: "google",
   oauthRedirectUrl: mockOAuthRedirectUrl,
   emailRedirectUrl: mockEmailRedirectUrl,
+  passwordRecoveryRedirectUrl: mockPasswordRecoveryRedirectUrl,
 }));
 
 vi.mock("@/lib/supabase/client", () => ({
@@ -60,6 +67,7 @@ vi.mock("@/lib/supabase/client", () => ({
       signInWithOtp: mockSignInWithOtp,
       resetPasswordForEmail: mockResetPasswordForEmail,
       verifyOtp: mockVerifyOtp,
+      getSession: mockGetSession,
     },
   })),
 }));
@@ -69,6 +77,7 @@ import {
   BREACHED_PASSWORD_MESSAGE,
   PASSWORD_CHECK_UNAVAILABLE_MESSAGE,
 } from "@/lib/security/passwords";
+import { captureRecoveryTokenFromUrl, clearRecoverySession, isRecoverySession } from "@/lib/auth/recovery-session";
 import {
   useNotifications,
   useUnreadNotificationCount,
@@ -113,6 +122,7 @@ beforeEach(() => {
       signInWithOtp: mockSignInWithOtp,
       resetPasswordForEmail: mockResetPasswordForEmail,
       verifyOtp: mockVerifyOtp,
+      getSession: mockGetSession,
     },
   } as any);
 });
@@ -790,7 +800,7 @@ describe("useForgotPassword", () => {
     );
   });
 
-  it("calls resetPasswordForEmail with the normalized email and canonical redirect", async () => {
+  it("calls resetPasswordForEmail with the normalized email and the reset form", async () => {
     const { result } = renderHook(() => useForgotPassword(), { wrapper });
 
     await act(async () => {
@@ -798,7 +808,7 @@ describe("useForgotPassword", () => {
     });
 
     expect(mockResetPasswordForEmail).toHaveBeenCalledWith("student@school.edu", {
-      redirectTo: "https://clubset.vercel.app/login",
+      redirectTo: "https://clubset.vercel.app/reset-password",
     });
   });
 
@@ -838,7 +848,7 @@ describe("useForgotPassword", () => {
     });
 
     expect(mockResetPasswordForEmail).toHaveBeenCalledWith("student@school.edu", {
-      redirectTo: "https://clubset.vercel.app/login",
+      redirectTo: "https://clubset.vercel.app/reset-password",
       captchaToken: "token-reset",
     });
   });
@@ -855,10 +865,37 @@ describe("useResetPassword", () => {
     }),
   );
 
+  /** A session shaped like the one GoTrue hands back. */
+  function fakeSession(accessToken: string) {
+    return {
+      access_token: accessToken,
+      refresh_token: `refresh-${accessToken}`,
+      token_type: "bearer" as const,
+      expires_in: 3600,
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+      user: {
+        id: "user-1",
+        email: "student@school.edu",
+        app_metadata: {},
+        user_metadata: {},
+        aud: "authenticated",
+        created_at: new Date().toISOString(),
+      },
+    };
+  }
+
   beforeEach(() => {
     mockAssertPasswordNotBreached.mockResolvedValue(undefined);
-    mockVerifyOtp.mockResolvedValue({ data: null, error: null });
+    mockVerifyOtp.mockResolvedValue({
+      data: { user: null, session: fakeSession("otp-session") },
+      error: null,
+    });
     mockUpdateUser.mockResolvedValue({ error: null });
+    mockGetSession.mockResolvedValue({
+      data: { session: fakeSession("otp-session") },
+      error: null,
+    });
+    clearRecoverySession();
   });
 
   it("verifies the recovery OTP before calling updateUser", async () => {
@@ -888,6 +925,21 @@ describe("useResetPassword", () => {
     });
 
     expect(mockUpdateUser).toHaveBeenCalledWith({ password: "a-long-unique-passphrase" });
+  });
+
+  it("clears the recovery marker once the password has changed", async () => {
+    const { result } = renderHook(() => useResetPassword(), { wrapper });
+
+    await act(async () => {
+      await result.current.mutateAsync({
+        token_hash: "abc123",
+        password: "a-long-unique-passphrase",
+      });
+    });
+
+    expect(mockUpdateUser).toHaveBeenCalledWith({ password: "a-long-unique-passphrase" });
+    // The recovery marker is consumed: a second change on the same page is rejected.
+    expect(isRecoverySession(fakeSession("otp-session"))).toBe(false);
   });
 
   it("runs the breach check before updateUser", async () => {
@@ -942,6 +994,59 @@ describe("useResetPassword", () => {
     ).rejects.toThrow();
 
     expect(mockVerifyOtp).toHaveBeenCalled();
+    expect(mockUpdateUser).not.toHaveBeenCalled();
+  });
+
+  it("changes the password from the recovery session the emailed link created", async () => {
+    // The emailed link returns with the session in the URL fragment; the
+    // client turns it into a session and clears the fragment.
+    captureRecoveryTokenFromUrl(
+      "http://127.0.0.1:8080/reset-password#access_token=emailed-token&type=recovery",
+    );
+    mockGetSession.mockResolvedValue({
+      data: { session: fakeSession("emailed-token") },
+      error: null,
+    });
+
+    const { result } = renderHook(() => useResetPassword(), { wrapper });
+
+    await act(async () => {
+      await result.current.mutateAsync({ password: "a-long-unique-passphrase" });
+    });
+
+    // No token_hash to verify: the emailed link already established the session.
+    expect(mockVerifyOtp).not.toHaveBeenCalled();
+    expect(mockUpdateUser).toHaveBeenCalledWith({ password: "a-long-unique-passphrase" });
+  });
+
+  it("refuses to change the password from an ordinary signed-in session", async () => {
+    mockGetSession.mockResolvedValue({
+      data: { session: fakeSession("ordinary-token") },
+      error: null,
+    });
+
+    const { result } = renderHook(() => useResetPassword(), { wrapper });
+
+    await expect(
+      act(async () => {
+        await result.current.mutateAsync({ password: "a-long-unique-passphrase" });
+      }),
+    ).rejects.toThrow(/invalid or has expired/i);
+
+    expect(mockUpdateUser).not.toHaveBeenCalled();
+  });
+
+  it("refuses to change the password when there is no session at all", async () => {
+    mockGetSession.mockResolvedValue({ data: { session: null }, error: null });
+
+    const { result } = renderHook(() => useResetPassword(), { wrapper });
+
+    await expect(
+      act(async () => {
+        await result.current.mutateAsync({ password: "a-long-unique-passphrase" });
+      }),
+    ).rejects.toThrow(/invalid or has expired/i);
+
     expect(mockUpdateUser).not.toHaveBeenCalled();
   });
 });

@@ -50,14 +50,11 @@ export function oauthRedirectUrl(origin?: string): string {
 export const CANONICAL_APP_ORIGIN = "https://clubset.vercel.app";
 
 /**
- * Where Supabase should send the browser after an emailed link.
- *
- * Supabase validates `emailRedirectTo` against the hosted redirect allow-list
- * and silently falls back to the Site URL for an unlisted value, so only exact
- * origins are ever accepted here. Local and preview origins are opt-in through
- * VITE_AUTH_REDIRECT_ORIGINS and must be added to that allow-list first.
+ * The one origin this app may be reached on, chosen from the browser's own
+ * origin when it is on the allow-list and the canonical production origin
+ * otherwise.
  */
-export function emailRedirectUrl(origin?: string): string {
+function allowedAppOrigin(origin?: string): string {
   const env = import.meta.env as Record<string, string | undefined>;
   const current =
     origin ?? (typeof window === "undefined" ? CANONICAL_APP_ORIGIN : window.location.origin);
@@ -69,7 +66,31 @@ export function emailRedirectUrl(origin?: string): string {
     .filter(Boolean);
 
   const allowed = [CANONICAL_APP_ORIGIN, ...configured];
-  return `${allowed.includes(candidate) ? candidate : CANONICAL_APP_ORIGIN}/login`;
+  return allowed.includes(candidate) ? candidate : CANONICAL_APP_ORIGIN;
+}
+
+/**
+ * Where Supabase should send the browser after an emailed link.
+ *
+ * Supabase validates `emailRedirectTo` against the hosted redirect allow-list
+ * and silently falls back to the Site URL for an unlisted value, so only exact
+ * origins are ever accepted here. Local and preview origins are opt-in through
+ * VITE_AUTH_REDIRECT_ORIGINS and must be added to that allow-list first.
+ */
+export function emailRedirectUrl(origin?: string): string {
+  return `${allowedAppOrigin(origin)}/login`;
+}
+
+/**
+ * Where Supabase should send the browser after a password-reset email.
+ *
+ * The recovery link has to land on the reset form itself: the emailed link
+ * carries GoTrue's `token=` form, not the `token_hash=` form the reset page
+ * verifies, and the session it creates is the only proof that may change the
+ * password. Sending it to /login would lose the link entirely.
+ */
+export function passwordRecoveryRedirectUrl(origin?: string): string {
+  return `${allowedAppOrigin(origin)}/reset-password`;
 }
 
 /** Query/fragment keys GoTrue uses to report a failed or cancelled OAuth trip. */

@@ -6,6 +6,7 @@ import {
   oauthErrorMessage,
   oauthRedirectUrl,
   parseOAuthError,
+  passwordRecoveryRedirectUrl,
   readOAuthError,
   removeOAuthErrorParams,
 } from "./oauth";
@@ -66,6 +67,38 @@ describe("emailRedirectUrl", () => {
   it("falls back to the canonical origin when the page origin is unlisted", () => {
     // jsdom serves the tests from an origin the hosted allow-list does not have.
     expect(emailRedirectUrl()).toBe("https://clubset.vercel.app/login");
+  });
+});
+
+describe("passwordRecoveryRedirectUrl", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("sends the recovery link to the reset form, not to the login page", () => {
+    expect(passwordRecoveryRedirectUrl("https://clubset.vercel.app")).toBe(
+      "https://clubset.vercel.app/reset-password",
+    );
+  });
+
+  it("normalises a trailing slash", () => {
+    expect(passwordRecoveryRedirectUrl("https://clubset.vercel.app/")).toBe(
+      "https://clubset.vercel.app/reset-password",
+    );
+  });
+
+  it("rejects an origin that is not on the allow-list", () => {
+    expect(passwordRecoveryRedirectUrl("https://evil.example.com")).toBe(
+      "https://clubset.vercel.app/reset-password",
+    );
+  });
+
+  it("accepts an origin explicitly listed for local or preview testing", () => {
+    vi.stubEnv("VITE_AUTH_REDIRECT_ORIGINS", "http://127.0.0.1:8080");
+
+    expect(passwordRecoveryRedirectUrl("http://127.0.0.1:8080")).toBe(
+      "http://127.0.0.1:8080/reset-password",
+    );
   });
 });
 

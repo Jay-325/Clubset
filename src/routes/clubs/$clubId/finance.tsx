@@ -833,10 +833,16 @@ function DuesTracker({ clubId, canManage }: { clubId: string; canManage: boolean
       const supabase = getSupabaseClient();
       const { data, error } = await supabase
         .from("dues")
-        .select("*, profiles(id, full_name, grade)")
+        .select("*, profiles!dues_user_id_fkey(id, full_name, grade)")
         .eq("club_id", clubId);
       if (error) throw error;
-      return (data ?? []) as unknown as Array<DuesRow & { profile?: ProfileRow }>;
+      // PostgREST embeds the related profile under the plural key "profiles";
+      // the table and the CSV export both read "profile" (singular). Map it so
+      // the runtime shape matches the type and the member name is not lost.
+      return (data ?? []).map((row) => ({
+        ...row,
+        profile: (row as Record<string, unknown>)["profiles"] ?? null,
+      })) as unknown as Array<DuesRow & { profile?: ProfileRow }>;
     },
   });
 

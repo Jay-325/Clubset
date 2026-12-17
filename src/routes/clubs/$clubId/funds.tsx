@@ -553,10 +553,18 @@ function DuesPanel({ clubId }: { clubId: string }) {
       const supabase = getSupabaseClient();
       const { data, error } = await supabase
         .from("dues")
-        .select("*, profiles(id, full_name, grade)")
+        // dues has two FKs to profiles (user_id and marked_paid_by); the embed
+        // names the user_id relationship so PostgREST can disambiguate.
+        .select("*, profiles!dues_user_id_fkey(id, full_name, grade)")
         .eq("club_id", clubId);
       if (error) throw error;
-      return (data ?? []) as unknown as Array<DuesRow & { profile?: ProfileRow }>;
+      // PostgREST embeds the related profile under the plural key "profiles";
+      // the panel reads "profile" (singular). Map it so the runtime shape
+      // matches the type and the member name is not lost.
+      return (data ?? []).map((row) => ({
+        ...row,
+        profile: (row as Record<string, unknown>)["profiles"] ?? null,
+      })) as unknown as Array<DuesRow & { profile?: ProfileRow }>;
     },
   });
 
