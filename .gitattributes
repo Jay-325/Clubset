@@ -1,0 +1,2 @@
+# Force consistent line endings across Windows (CRLF) and Ubuntu (LF).
+* text=auto
