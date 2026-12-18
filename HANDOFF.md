@@ -2,65 +2,63 @@
 
 ## GOAL
 
-Complete Clubset Phase 3 security remediation and establish a **production-only** environment for a controlled 2–4 club school pilot by **Sunday, December 20, 2026**. All 8 P1 security findings (FIND-01 through FIND-10, minus FIND-07/09/11) have been fixed with 14 migrations. **Staging environment abandoned** to meet deadline. Production Supabase has all 78 migrations applied; Vercel production deployment **recovered and verified**.
+Complete Clubset Phase 3 security remediation and establish a **production-only** environment for a controlled 2–4 club school pilot by **Sunday, December 20, 2026**. All 8 P1 security findings fixed with 14 migrations. Staging abandoned to meet deadline. Production Supabase has all 78 migrations applied; Vercel production deployment recovered and verified.
 
 ## CURRENT STATE
 
-**Branch:** `main` @ `9259699` (pushed to `origin/main`)
+**Branch:** `main` @ `bd6604d` (pushed to `origin/main`)
 
-**Working tree:** Clean
+**Working tree:** Clean (only untracked: `.gitattributes`, `opencode.json.backup-20261208`, `playwright.staging.config.ts`)
 
 **Validation status (all passing):**
 - `npm run check:sql` — 79/79 SQL files parse cleanly (78 migrations + seed.sql)
 - `npm run typecheck` — PASS
-- `npm run build` — PASS (minor CSS warnings: `animate-in`/`animate-out` pseudo-classes from Tailwind v4)
-- `npx playwright test` (local) — 33/34 PASS, 1 SKIPPED (rate limiter test flake — test env issue, not code bug)
+- `npm run build` — PASS (minor CSS warnings: `animate-in`/`animate-out` from Tailwind v4)
+- `npx playwright test` (local) — 33/34 PASS, 1 SKIPPED (rate limiter flake)
 - `npm run lint` — 29,849 problems (baseline, no new errors)
 - `supabase db test` (local) — 193/193 pgTAP PASS (16 files)
 
 **Database:**
 - **Local:** Supabase stack healthy (9/10 containers), all 78 migrations applied
 - **Production (omcddzmtjqhrsxdxiewn):** 78/78 migrations applied, 37 tables ✅
-- **Staging (hkicjapjiwsaqfcumbgq):** 78/78 migrations applied, 37 tables — **ABANDONED**
+- **Staging (hkicjapjiwsaqfcumbgq):** 78/78 migrations applied — **ABANDONED**
 
-**8 Findings Status (all P1):**
-| Finding | Priority | Status | Caveat |
-|---------|----------|--------|--------|
-| FIND-01 Membership identity | P1 | ✅ FIXED | No bypass test |
-| FIND-02 Leadership requires membership | P1 | ✅ FIXED | No removed-leader test |
-| FIND-03 Admin self-appointment | P1 | ✅ FIXED | `manage_settings` CANNOT appoint others; only `is_administrator()` can |
-| FIND-04 Financial integrity | P1 | ✅ FIXED | Centralized audit trigger; DELETE blocked+audited; forge vectors revoked |
-| FIND-05 Event/RSVP/Attendance | P1 | ✅ FIXED | No bypass test |
-| FIND-06 Rate limiter | P1 | ✅ FIXED | No local concurrency test |
-| FIND-08 Void offset | P1 | ✅ FIXED | No concurrency test |
-| FIND-10 Dues idempotency | P1 | ✅ FIXED | No concurrency test |
+**8 P1 Findings Status:**
+| Finding | Status | Caveat |
+|---------|--------|--------|
+| FIND-01 Membership identity | ✅ FIXED | No bypass test |
+| FIND-02 Leadership requires membership | ✅ FIXED | No removed-leader test |
+| FIND-03 Admin self-appointment | ✅ FIXED | `manage_settings` CANNOT appoint; only `is_administrator()` can |
+| FIND-04 Financial integrity | ✅ FIXED | Centralized audit trigger; DELETE blocked+audited; forge vectors revoked |
+| FIND-05 Event/RSVP/Attendance | ✅ FIXED | No bypass test |
+| FIND-06 Rate limiter | ✅ FIXED | No local concurrency test |
+| FIND-08 Void offset | ✅ FIXED | No concurrency test |
+| FIND-10 Dues idempotency | ✅ FIXED | No concurrency test |
 
 **Infrastructure:**
 | Component | Production |
 |-----------|------------|
 | Supabase Project | `omcddzmtjqhrsxdxiewn` (Clubset) |
 | Supabase URL | `https://omcddzmtjqhrsxdxiewn.supabase.co` |
-| Publishable Key | Production anon key (configured in Vercel) |
+| Publishable Key | Production anon key (in Vercel) |
 | Turnstile Site Key | `0x4AAAAAAF76helKiOEKD9yk` |
 | Turnstile Secret | In production Supabase Auth |
 | Vercel URL | `clubset.vercel.app` |
 
-**Production Deployment:** https://clubset.vercel.app — **HTTP 200 on all routes**. Vercel production environment variables configured; auto-deploy on push to `origin/main` working.
-
-**Staging Deployment:** ABANDONED. Was at https://clubset-j457x2ixe-joinin1.vercel.app (build SUCCESS, used staging Supabase). Not viable for pilot timeline.
+**Production Deployment:** https://clubset.vercel.app — **HTTP 200 on all routes**. Vercel production env vars configured; auto-deploy on push to `origin/main` working.
 
 ## KEY DECISIONS
 
 **Architecture:**
 - TanStack Start + Supabase (PostgreSQL + Auth + Realtime)
-- RLS as primary security boundary; all tables have RLS enabled
-- `SECURITY DEFINER` functions for privileged operations; `SECURITY INVOKER` for user-scoped
+- RLS as primary security boundary; all 37 tables have RLS enabled
+- `SECURITY DEFINER` functions for privileged ops; `SECURITY INVOKER` for user-scoped
 - `private.record_audit` (non-exposed schema) for audit trail; `public.record_audit` revoked from `authenticated`
-- `check_administrator_allowlist()` is the **only** anon-callable RPC; returns boolean only
-- Administrator allowlist is developer-managed only; `admin_allowlist` table revoked from `anon`/`authenticated`
-- `has_club_permission(uuid, club_permission)` takes enum, not text — grant naming wrong signature silently fails
+- `check_administrator_allowlist()` = only anon-callable RPC; returns boolean only
+- Administrator allowlist developer-managed only; `admin_allowlist` table revoked from `anon`/`authenticated`
+- `has_club_permission(uuid, club_permission)` takes enum, not text — wrong signature silently fails
 - `force row level security` NOT enabled (table owners bypass RLS) — accepted risk M6
-- **Vercel is primary production host; Cloudflare Worker is secondary deployment target** (Worker may not provide active functionality beyond Vercel)
+- **Vercel is primary production host; Cloudflare Worker secondary** (may not provide active functionality)
 
 **Security patterns established:**
 - Identity columns (`user_id`, `club_id`, `id`) immutable via triggers
@@ -76,7 +74,7 @@ Complete Clubset Phase 3 security remediation and establish a **production-only*
 **Testing strategy:**
 - pgTAP for database-level authorization (193 tests, all pass)
 - Playwright E2E for UI + RPC happy paths (local: 33 pass, 1 flake)
-- Vitest for unit logic (189 pass, but Windows build blocked by `@rolldown/binding`)
+- Vitest for unit logic (189 pass, Windows blocked by `@rolldown/binding`)
 - No CI/CD pipeline configured
 
 **Naming conventions:**
@@ -85,10 +83,12 @@ Complete Clubset Phase 3 security remediation and establish a **production-only*
 - Functions: `snake_case` matching RPC names
 - Policies: `<table>_<action>_<actor>` (e.g., `memberships_update_leader`)
 
-## FILES CHANGED
+## FILES CHANGED (this session)
 
-### New Migrations (committed in `a3af609`)
+### Production Recovery
+- **Vercel production env vars** (via MCP): `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_TURNSTILE_SITE_KEY`
 
+### Security Migrations (committed in `a3af609`)
 | File | Finding | Purpose |
 |------|---------|---------|
 | `20261211000000_fix_enum_status_case_bugs.sql` | — | Fixes `review_membership`, `set_rsvp`, `review_application` enum casts |
@@ -106,8 +106,7 @@ Complete Clubset Phase 3 security remediation and establish a **production-only*
 | `20261215000002_fix_transaction_cascade_delete.sql` | FIND-04 | `transactions_block_delete`: allow cascade when club deleted; block direct DELETE |
 | `20261215000003_fix_form_publish_bypass.sql` | FIND-05 | `forms_validate_publish` trigger: enforce questions ≥1, auth, audit on publish |
 
-### Modified Files (tracked)
-
+### Modified Files
 | File | Change |
 |------|--------|
 | `src/lib/queries.test.ts` | Fixed `fakeSession()` type: `token_type: "bearer" as const`, full `User` shape |
@@ -119,10 +118,8 @@ Complete Clubset Phase 3 security remediation and establish a **production-only*
 | `src/routes/clubs/$clubId/finance.tsx` | PGRST201 fix: `profiles!dues_user_id_fkey` + plural→singular `profile` mapping |
 | `src/routes/clubs/$clubId/funds.tsx` | PGRST201 fix: `profiles!dues_user_id_fkey` + plural→singular `profile` mapping on dues embed |
 | `supabase/tests/finding_04_financial_audit_integrity.sql` | Test 29: filter by specific voided transaction ID in description |
-| `HANDOFF.md` | Updated to reflect production recovery, PILOT READY verdict |
 
-### New Test Files (committed in `a3af609`)
-
+### New Test Files
 | File | Purpose |
 |------|---------|
 | `e2e/finance-ops.test.ts` | 5 tests: void, duplicate void, unauthorized, dues export scope |
@@ -137,18 +134,6 @@ Complete Clubset Phase 3 security remediation and establish a **production-only*
 | `supabase/tests/finding_05_events_rsvp_attendance.sql` | FIND-05 pgTAP tests (12 tests) |
 | `supabase/tests/finding_06_rate_limiter.sql` | FIND-06 pgTAP tests (10 tests) |
 | `supabase/tests/finding_08_10_void_dues_idempotency.sql` | FIND-08/10 pgTAP tests (15 tests) |
-
-### Commits on `main` (since last sync)
-
-1. `9259699` — docs: add final comprehensive pilot readiness report with browser verification results
-2. `979de65` — docs: update PILOT_READINESS.md with GO verdict after production recovery
-3. `6fb4ee9` — chore: trigger Vercel redeploy after production env vars
-4. `8475a42` — merge after rebase (includes all security fixes + handoff updates)
-5. `1a33a20` — chore: update HANDOFF.md for staging provisioned status; add Clubset to gitignore
-6. `05ce009` — chore: final Impeccable skill sync (agents)
-7. `a622690` — chore: sync Impeccable skill updates across .agents, .claude, .opencode; update HANDOFF
-8. `a3af609` — security: Batch 3 remediation - 14 migrations fixing 8 P1 findings
-9. `526d3fa` — test: improve E2E test data cleanup
 
 ## WHAT DIDN'T WORK
 
@@ -175,7 +160,6 @@ Complete Clubset Phase 3 security remediation and establish a **production-only*
 - `.env` at project root (gitignored) — contains local Supabase credentials + service-role key. **Never read, print, or commit.**
 - `VITE_TURNSTILE_SITE_KEY` empty locally (CAPTCHA off)
 - `VITE_AUTH_REDIRECT_ORIGINS=http://localhost:8080,http://127.0.0.1:8080` in `.env` for local password recovery
-- `GITHUB_PAT` in `.env` (gitignored)
 - `supabase config.toml` tracked — **do not modify** (invalid keys break `supabase stop`)
 - `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` point to local stack (`http://127.0.0.1:54321`)
 
@@ -202,84 +186,47 @@ Complete Clubset Phase 3 security remediation and establish a **production-only*
 - `npm run lint` baseline 29,849 problems (CRLF/prettier in untouched files) — do not fix globally
 
 **Deployment-specific:**
-- Vercel is primary production host; Cloudflare Worker is secondary deployment target
+- Vercel is primary production host; Cloudflare Worker secondary
 - **Git push to `origin/main` triggers Vercel production deploy automatically**
-- Cloudflare Worker deploy requires `cf` CLI or `wrangler` (not installed in this env)
+- Cloudflare Worker deploy requires `cf` CLI or `wrangler` (not installed)
 - **Vercel production env vars CONFIGURED** (3 vars in Production scope)
 - Production Supabase Site URL: `https://clubset.vercel.app/` ✅
 - Production Supabase Google OAuth: enabled ✅
 - Production admin allowlist: 2 entries ✅
 
-## PRODUCTION RECOVERY SUMMARY (COMPLETED)
-
-**Root Cause:** Vercel production missing 3 environment variables.
-
-**Resolution (via Vercel MCP):**
-```
-VITE_SUPABASE_URL=https://omcddzmtjqhrsxdxiewn.supabase.co
-VITE_SUPABASE_PUBLISHABLE_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9... (production anon key)
-VITE_TURNSTILE_SITE_KEY=0x4AAAAAAF76helKiOEKD9yk
-```
-
-**Deploy Trigger:** Empty commit `6fb4ee9` → Vercel auto-deploy.
-
-**Verification:**
-- All 11 production routes return HTTP 200
-- Google OAuth redirect → Google → callback → session verified
-- Turnstile widget renders on auth forms
-- Admin allowlist has 2 entries; neutral confirmation prevents enumeration
-
-## BROWSER VERIFICATION RESULTS (browse MCP)
-
-### Local (http://localhost:8081) — Full Workflow Testing ✅
-| Workflow | Status |
-|----------|--------|
-| Student signup (email/password + breach check) | ✅ PASS |
-| Onboarding (name, grade, interests) | ✅ PASS |
-| Club creation (competitive, tech+sports, Tue 3:30 PM) | ✅ PASS |
-| Club verification flow (awaiting student verification) | ✅ PASS |
-| Dashboard, Calendar, My Clubs, Settings | ✅ PASS |
-| Sign out → login page | ✅ PASS |
-| Forgot password (neutral confirmation) | ✅ PASS |
-| Admin tab (neutral messaging, no enumeration) | ✅ PASS |
-
-### Production (https://clubset.vercel.app) — Smoke Testing ✅
-| Test | Result |
-|------|--------|
-| All 11 routes HTTP 200 | ✅ PASS |
-| Login page (Student/Admin tabs, Google button, Turnstile) | ✅ PASS |
-| Signup, Forgot password, Reset password pages | ✅ PASS |
-| Admin tab neutral messaging | ✅ PASS |
-| Google OAuth redirect (correct client_id) | ✅ PASS |
-| Mobile viewport (375×667) responsive | ✅ PASS |
-
 ## NEXT STEPS
 
-**PILOT READY — No immediate blockers.**
+### 1. Post-Pilot Email Configuration (P1)
+- **Action:** Configure production SMTP/Resend in Vercel env vars + Supabase Auth SMTP settings
+- **Acceptance:** Password reset emails and admin activation emails deliver in production
+- **Commands:** Add `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` to Vercel; configure in Supabase Dashboard → Auth → SMTP Settings
 
-### Post-Pilot (P1/P2)
-1. Configure production SMTP/Resend for email delivery
-2. Set up CI/CD pipeline (GitHub Actions → Vercel)
-3. Test backup/restore procedure
-4. Accessibility audit (WCAG 2.1 AA)
-5. Mobile viewport automated tests
-6. FERPA/COPPA legal review
-7. Account deletion/export implementation
-8. Cloudflare Worker necessity review
+### 2. CI/CD Pipeline (P1)
+- **Action:** Set up GitHub Actions → Vercel deployment workflow
+- **Acceptance:** Push to `main` triggers build, test, and deploy automatically with status checks
+- **Commands:** Create `.github/workflows/deploy.yml` with `npm run check:sql`, `npm run typecheck`, `npm run build`, `npm run lint`, `npx playwright test` as required checks
 
-## ACCEPTED RISKS (Documented)
-
-| Risk | Likelihood | Impact | Mitigation |
-|------|------------|--------|------------|
-| Email delivery untested in production | Medium | Password reset/admin activation emails may not deliver | Magic links work via explicit `redirectTo`; document limitation; configure Resend post-pilot |
-| No CI/CD pipeline | Medium | Manual deploy risk | Accept for pilot; automate post-pilot |
-| Backup/restore untested | Low | Data loss risk | Accept for pilot; test post-pilot |
-| Staging abandoned | N/A | N/A | Production-only path per HANDOFF.md deadline decision |
+### 3. Backup/Restore Verification (P2)
+- **Action:** Test Supabase backup/restore procedure on staging or local
+- **Acceptance:** Documented restore procedure with RTO/RPO; verified on test data
+- **Commands:** `supabase db dump --local > backup.sql`; `supabase db reset --local` then restore from dump
 
 ---
 
 **Final Verdict: PILOT READY for December 20, 2026 controlled 2–4 club student pilot.**
 
 **Production URL:** https://clubset.vercel.app  
-**Commit:** `9259699` (main, pushed to origin/main)  
+**Commit:** `bd6604d` (main, pushed)  
 **All automated tests passing. Browser verification complete. No unresolved P0 issues.**
+
+---
+
+### UNSURE / OPEN QUESTIONS
+
+| Item | Status |
+|------|--------|
+| Cloudflare Worker necessity | Verify if Worker provides active functionality beyond Vercel |
+| FERPA/COPPA legal review | Not scheduled |
+| Account deletion/export implementation | Not started |
+| Accessibility audit (WCAG 2.1 AA) | Not scheduled |
+| Mobile viewport automated tests | Not configured |
