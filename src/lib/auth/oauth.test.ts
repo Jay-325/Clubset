@@ -40,19 +40,19 @@ describe("emailRedirectUrl", () => {
   });
 
   it("uses the canonical production origin", () => {
-    expect(CANONICAL_APP_ORIGIN).toBe("https://clubset.vercel.app");
-    expect(emailRedirectUrl("https://clubset.vercel.app")).toBe("https://clubset.vercel.app/login");
+    expect(CANONICAL_APP_ORIGIN).toBe("https://clubset.app");
+    expect(emailRedirectUrl("https://clubset.app")).toBe("https://clubset.app/login");
   });
 
   it("normalises a trailing slash", () => {
-    expect(emailRedirectUrl("https://clubset.vercel.app/")).toBe(
-      "https://clubset.vercel.app/login",
+    expect(emailRedirectUrl("https://clubset.app/")).toBe(
+      "https://clubset.app/login",
     );
   });
 
   it("rejects an origin that is not on the allow-list", () => {
-    expect(emailRedirectUrl("https://evil.example.com")).toBe("https://clubset.vercel.app/login");
-    expect(emailRedirectUrl("http://localhost:3000")).toBe("https://clubset.vercel.app/login");
+    expect(emailRedirectUrl("https://evil.example.com")).toBe("https://clubset.app/login");
+    expect(emailRedirectUrl("http://localhost:3000")).toBe("https://clubset.app/login");
   });
 
   it("accepts an origin explicitly listed for local or preview testing", () => {
@@ -61,12 +61,12 @@ describe("emailRedirectUrl", () => {
     expect(emailRedirectUrl("http://127.0.0.1:8080")).toBe("http://127.0.0.1:8080/login");
     expect(emailRedirectUrl("https://preview.example")).toBe("https://preview.example/login");
     // Listing one origin does not open the door to any other.
-    expect(emailRedirectUrl("https://other.example")).toBe("https://clubset.vercel.app/login");
+    expect(emailRedirectUrl("https://other.example")).toBe("https://clubset.app/login");
   });
 
   it("falls back to the canonical origin when the page origin is unlisted", () => {
     // jsdom serves the tests from an origin the hosted allow-list does not have.
-    expect(emailRedirectUrl()).toBe("https://clubset.vercel.app/login");
+    expect(emailRedirectUrl()).toBe("https://clubset.app/login");
   });
 });
 
@@ -76,20 +76,20 @@ describe("passwordRecoveryRedirectUrl", () => {
   });
 
   it("sends the recovery link to the reset form, not to the login page", () => {
-    expect(passwordRecoveryRedirectUrl("https://clubset.vercel.app")).toBe(
-      "https://clubset.vercel.app/reset-password",
+    expect(passwordRecoveryRedirectUrl("https://clubset.app")).toBe(
+      "https://clubset.app/reset-password",
     );
   });
 
   it("normalises a trailing slash", () => {
-    expect(passwordRecoveryRedirectUrl("https://clubset.vercel.app/")).toBe(
-      "https://clubset.vercel.app/reset-password",
+    expect(passwordRecoveryRedirectUrl("https://clubset.app/")).toBe(
+      "https://clubset.app/reset-password",
     );
   });
 
   it("rejects an origin that is not on the allow-list", () => {
     expect(passwordRecoveryRedirectUrl("https://evil.example.com")).toBe(
-      "https://clubset.vercel.app/reset-password",
+      "https://clubset.app/reset-password",
     );
   });
 

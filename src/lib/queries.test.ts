@@ -31,9 +31,9 @@ const mockGetSession = vi.hoisted(() =>
 const mockRpc = vi.hoisted(() => vi.fn());
 const mockEnforceAuthRateLimit = vi.hoisted(() => vi.fn().mockResolvedValue({ allowed: true }));
 const mockOAuthRedirectUrl = vi.hoisted(() => vi.fn(() => "http://localhost/login"));
-const mockEmailRedirectUrl = vi.hoisted(() => vi.fn(() => "https://clubset.vercel.app/login"));
+const mockEmailRedirectUrl = vi.hoisted(() => vi.fn(() => "https://clubset.app/login"));
 const mockPasswordRecoveryRedirectUrl = vi.hoisted(() =>
-  vi.fn(() => "https://clubset.vercel.app/reset-password"),
+  vi.fn(() => "https://clubset.app/reset-password"),
 );
 
 vi.mock("@/lib/security/passwords", () => ({
@@ -576,7 +576,7 @@ describe("CAPTCHA tokens reach Supabase Auth", () => {
       options: {
         shouldCreateUser: true,
         captchaToken: "token-magic",
-        emailRedirectTo: "https://clubset.vercel.app/login",
+        emailRedirectTo: "https://clubset.app/login",
       },
     });
   });
@@ -597,7 +597,7 @@ describe("CAPTCHA tokens reach Supabase Auth", () => {
       password: "a-long-unique-passphrase",
       options: {
         captchaToken: "token-signup",
-        emailRedirectTo: "https://clubset.vercel.app/login",
+        emailRedirectTo: "https://clubset.app/login",
       },
     });
   });
@@ -617,7 +617,7 @@ describe("CAPTCHA tokens reach Supabase Auth", () => {
       options: {
         shouldCreateUser: true,
         captchaToken: "token-admin",
-        emailRedirectTo: "https://clubset.vercel.app/login",
+        emailRedirectTo: "https://clubset.app/login",
       },
     });
   });
@@ -654,7 +654,7 @@ describe("email links return to the canonical origin", () => {
 
     expect(mockSignUp).toHaveBeenCalledWith(
       expect.objectContaining({
-        options: expect.objectContaining({ emailRedirectTo: "https://clubset.vercel.app/login" }),
+        options: expect.objectContaining({ emailRedirectTo: "https://clubset.app/login" }),
       }),
     );
   });
@@ -668,7 +668,7 @@ describe("email links return to the canonical origin", () => {
 
     expect(mockSignInWithOtp).toHaveBeenCalledWith(
       expect.objectContaining({
-        options: expect.objectContaining({ emailRedirectTo: "https://clubset.vercel.app/login" }),
+        options: expect.objectContaining({ emailRedirectTo: "https://clubset.app/login" }),
       }),
     );
   });
@@ -682,7 +682,7 @@ describe("email links return to the canonical origin", () => {
 
     expect(mockSignInWithOtp).toHaveBeenCalledWith(
       expect.objectContaining({
-        options: expect.objectContaining({ emailRedirectTo: "https://clubset.vercel.app/login" }),
+        options: expect.objectContaining({ emailRedirectTo: "https://clubset.app/login" }),
       }),
     );
   });
@@ -808,7 +808,7 @@ describe("useForgotPassword", () => {
     });
 
     expect(mockResetPasswordForEmail).toHaveBeenCalledWith("student@school.edu", {
-      redirectTo: "https://clubset.vercel.app/reset-password",
+      redirectTo: "https://clubset.app/reset-password",
     });
   });
 
@@ -848,7 +848,7 @@ describe("useForgotPassword", () => {
     });
 
     expect(mockResetPasswordForEmail).toHaveBeenCalledWith("student@school.edu", {
-      redirectTo: "https://clubset.vercel.app/reset-password",
+      redirectTo: "https://clubset.app/reset-password",
       captchaToken: "token-reset",
     });
   });

@@ -28,11 +28,10 @@ export const OAUTH_PROVIDER = "google" as const;
  *   * The `next` path survives the round trip because login.tsx parks it in
  *     sessionStorage, which is per-tab and outlives the external redirect.
  *
- * `origin` is the browser's own origin (for example https://clubset.vercel.app),
+ * `origin` is the browser's own origin (for example https://clubset.app),
  * which the hosted project accepts because it is on the redirect allow-list.
  * This is the OAuth return target only; the hosted Site URL is what GoTrue falls
- * back to for emailed links, and it still points at an obsolete domain. Email
- * links therefore pass an explicit target -- see emailRedirectUrl below.
+ * back to for emailed links. Email links pass an explicit target -- see emailRedirectUrl below.
  */
 export function oauthRedirectUrl(origin?: string): string {
   const base = (origin ?? (typeof window === "undefined" ? "" : window.location.origin)).replace(
@@ -44,10 +43,9 @@ export function oauthRedirectUrl(origin?: string): string {
 
 /**
  * The one production origin Supabase is configured to return auth emails to.
- * The hosted project's Site URL still names the obsolete Joinin deployment, so
- * any flow that must come back to Clubset has to pass this explicitly.
+ * This is the canonical production domain for Clubset.
  */
-export const CANONICAL_APP_ORIGIN = "https://clubset.vercel.app";
+export const CANONICAL_APP_ORIGIN = "https://clubset.app";
 
 /**
  * The one origin this app may be reached on, chosen from the browser's own

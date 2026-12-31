@@ -43,9 +43,10 @@ Complete Clubset Phase 3 security remediation and establish a **production-only*
 | Publishable Key | Production anon key (in Vercel) |
 | Turnstile Site Key | `0x4AAAAAAF76helKiOEKD9yk` |
 | Turnstile Secret | In production Supabase Auth |
-| Vercel URL | `clubset.vercel.app` |
+| Vercel URL | `clubset.app` (canonical), `clubset.vercel.app` (fallback) |
+| Production URL | `https://clubset.app` |
 
-**Production Deployment:** https://clubset.vercel.app — **HTTP 200 on all routes**. Vercel production env vars configured; auto-deploy on push to `origin/main` working.
+**Production Deployment:** https://clubset.app — **HTTP 200 on all routes**. Vercel production env vars configured; auto-deploy on push to `origin/main` working.
 
 ## KEY DECISIONS
 
@@ -190,7 +191,7 @@ Complete Clubset Phase 3 security remediation and establish a **production-only*
 - **Git push to `origin/main` triggers Vercel production deploy automatically**
 - Cloudflare Worker deploy requires `cf` CLI or `wrangler` (not installed)
 - **Vercel production env vars CONFIGURED** (3 vars in Production scope)
-- Production Supabase Site URL: `https://clubset.vercel.app/` ✅
+- Production Supabase Site URL: `https://clubset.app/` ✅
 - Production Supabase Google OAuth: enabled ✅
 - Production admin allowlist: 2 entries ✅
 
@@ -215,7 +216,7 @@ Complete Clubset Phase 3 security remediation and establish a **production-only*
 
 **Final Verdict: PILOT READY for December 20, 2026 controlled 2–4 club student pilot.**
 
-**Production URL:** https://clubset.vercel.app  
+**Production URL:** https://clubset.app  
 **Commit:** `bd6604d` (main, pushed)  
 **All automated tests passing. Browser verification complete. No unresolved P0 issues.**
 
